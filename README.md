@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.svg" width="112" alt="" />
+</p>
+
 <h1 align="center">smallvec-rattle</h1>
 
 <p align="center">
@@ -25,6 +29,7 @@
 <p align="center">
   <a href="#quickstart">Quickstart</a> &middot;
   <a href="#formal-verification">Formal verification</a> &middot;
+  <a href="#what-it-took">What it took</a> &middot;
   <a href="#design">Design</a> &middot;
   <a href="#api">API</a> &middot;
   <a href="#tests">Tests</a> &middot;
@@ -57,6 +62,10 @@ assert!(v.spilled());         // now on the heap
 | Each method does what its contract says, and nothing reads or writes memory that it shouldn't | **Proved**, for every input |
 | It behaves as the Rust crate does, on 246,000 random calls | **Tested** |
 | How long a call takes, how much memory it uses, and what its timing gives away | **No claim** |
+
+**Related work.** Rattle's own compiler has
+[a `SmallVec` with proofs](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/base/src/small_vec.rt),
+for elements that are `Copy`. This one takes elements of any type, and has the interface of the Rust crate.
 
 ## Features
 
@@ -175,6 +184,7 @@ The proofs say nothing about how long a call takes, how much memory it uses or w
 program can still end because it has no stack or heap left. A contract says
 that the capacity is enough for the elements, and that more than `N` are on the heap. When they move there is only
 tested.
+[SOUNDNESS.md](SOUNDNESS.md) has the whole list.
 
 ### Bugs that can't happen here
 
@@ -188,6 +198,18 @@ code with such an error.
 | [RUSTSEC-2019-0009](https://rustsec.org/advisories/RUSTSEC-2019-0009.html) | `grow` to the present capacity freed the elements, and they stayed in use |
 | [RUSTSEC-2019-0012](https://rustsec.org/advisories/RUSTSEC-2019-0012.html) | `grow` to less than the capacity corrupted the allocator's data |
 | [RUSTSEC-2021-0003](https://rustsec.org/advisories/RUSTSEC-2021-0003.html) | `insert_many` wrote past the end of its buffer |
+
+## What it took
+
+Lines, without comments and blank ones:
+
+| Code | Contracts and specification | Proofs |
+|--:|--:|--:|
+| 851 | 195 | 1,490 |
+
+That is less than two lines of proof for each line of code. Most of them are about the slots inside the value: which of
+them have an element, and that each element is moved or dropped once. A reader can skip them, since the build checks
+them. The contracts have to be read.
 
 ## Design
 
@@ -287,23 +309,24 @@ A contract can be proved and still say too little. As a check on that, these bug
 
 ## Benchmarks
 
-Nanoseconds for a `SmallVec` of `u32` with room for 8, and the lower the better. `Rust` is `smallvec` 1.16.7, compiled
-by rustc 1.75 with LTO.
+Nanoseconds for a `SmallVec` of `u32` with room for 8, and the lower the better. `Rust` is `smallvec` 1.16.7, compiled by
+rustc 1.97 with LTO and for a processor with AVX2, which a Rattle program always needs.
 
 | | 4 elements | Rust | 8 | Rust | 64 | Rust | 1,000 | Rust |
 |:--|--:|--:|--:|--:|--:|--:|--:|--:|
-| `push` each | 10.4 | 10.4 | 17.3 | **16.6** | **167** | 237 | **2,208** | 2,933 |
-| `from_slice` | 8.4 | **4.5** | 8.6 | **4.3** | 29.4 | **25.0** | **83.3** | 103 |
-| that, and `into_iter` | 14.5 | **11.8** | 20.2 | **14.0** | 167 | **51.0** | 2,007 | **399** |
-| that, and `into_vec` before it | **28.5** | 35.8 | **28.1** | 38.9 | 39.5 | **38.4** | **155** | 303 |
-| `from_slice`, `retain` | 13.6 | **7.2** | 16.9 | **10.2** | 81.0 | **69.3** | **817** | 821 |
-| `from_slice`, `drain(1..len / 2)` | 23.0 | **12.4** | 30.4 | **11.7** | 106 | **44.7** | 1,249 | **242** |
-| `remove` the first, `insert` it | **8.8** | 10.3 | **12.4** | 13.0 | **16.2** | 17.4 | 96.4 | **93.6** |
+| `push` each | **10.3** | 10.8 | **17.4** | 18.5 | **168** | 270 | **2,204** | 3,091 |
+| `from_slice` | 8.6 | **5.6** | 8.7 | **5.3** | 29.1 | **25.0** | **84.2** | 102 |
+| that, and `into_iter` | 15.3 | **12.9** | 20.3 | **14.9** | 167 | **33.0** | 2,008 | **196** |
+| that, and `into_vec` before it | **28.7** | 37.6 | **29.0** | 40.6 | 39.4 | **31.1** | **156** | 198 |
+| `from_slice`, `retain` | 13.8 | **9.1** | 16.9 | **11.2** | 81.5 | **73.7** | **823** | 891 |
+| `from_slice`, `drain(1..len / 2)` | 23.1 | **11.3** | 31.0 | **11.8** | 107 | **42.2** | 1,250 | **180** |
+| `remove` the first, `insert` it | **8.9** | 10.2 | **13.2** | 13.3 | **16.3** | 17.4 | 96.8 | **90.7** |
 
 These are the best of three runs on a shared cloud machine (Intel Xeon at 2.2 GHz), so small differences mean little.
 The Rust crate is faster at `drain`, at copying a few elements, and most of all at moving elements out with
-`into_iter`. There the compiler doesn't find a fast loop for this crate. For a long vector, call `into_vec()` first.
-`bazel run //bench` and `cargo run --release` in `bench/rust` time the same source.
+`into_iter`, up to ten times. There the compiler doesn't find a fast loop for this crate. For a long vector, call
+`into_vec()` first. `bazel run //bench` and `RUSTFLAGS="-C target-feature=+avx2" cargo run --release` in `bench/rust`
+time the same source.
 
 ## FAQ
 
@@ -351,6 +374,8 @@ Developers, which is under the [MIT](licenses/smallvec/LICENSE-MIT) or [Apache-2
 license. Some lemmas and proofs come from Rattle's own library, copyright 2026 Anthropic PBC, under
 [Apache-2.0](licenses/rattle/LICENSE), and a comment in `smallvec/proofs` marks each. Their authors have no part in this
 port.
+
+[THIRD_PARTY.md](THIRD_PARTY.md) says what comes from where.
 
 The layout of this page follows [mlkem-native](https://github.com/pq-code-package/mlkem-native) and
 [ETH2030](https://github.com/alt-research/eth2030).
