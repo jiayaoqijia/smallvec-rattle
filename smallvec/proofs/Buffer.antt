@@ -1,3 +1,6 @@
+-- Copyright 2026 The smallvec-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
 -- The goals of the elements in place: each method leaves just the slots full that its contract names.
 from RattleGenerated.Prelude use ThisTarget
 mod Buffer {𝓁} ⦃this_target : ThisTarget⦄ where

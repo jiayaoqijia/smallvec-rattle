@@ -1,0 +1,15 @@
+{
+  "name": "smallvec-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Use smallvec-rattle, a proved `SmallVec<T, N>` for Rattle that keeps up to N elements in place and goes to the heap only for more.",
+  "plugins": [
+    {
+      "name": "smallvec-rattle",
+      "source": "./",
+      "description": "Use smallvec-rattle, a proved `SmallVec<T, N>` for Rattle that keeps up to N elements in place and goes to the heap only for more."
+    }
+  ]
+}

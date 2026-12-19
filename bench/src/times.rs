@@ -1,3 +1,6 @@
+// Copyright 2026 The smallvec-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Times a vector with room for eight numbers in place. This file also compiles against the Rust crate
 // `smallvec`, with which it compares: see README.md.
 

@@ -1,3 +1,6 @@
+// Copyright 2026 The smallvec-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Writes random runs of calls on a `SmallVec`, with what the Rust crate's vector has after each call.
 //
 // A line is `CALL A B ITEMS = ANSWER SPILLED CONTENTS`. Lists are numbers with commas between them, and `-`

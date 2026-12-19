@@ -1,3 +1,6 @@
+-- Copyright 2026 The smallvec-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only AND Apache-2.0
+
 -- The goals of `keep` and `keep_new`, which move the elements that stay to the front.
 -- `joins` and the answers for `keep` are from Rattle's proof of `VecDeque::retain`, library/std/proofs/Collections/Deque
 -- (Copyright 2026 Anthropic PBC, Apache-2.0), with the names of this crate.

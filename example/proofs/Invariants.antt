@@ -1,0 +1,16 @@
+-- Copyright 2026 The smallvec-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.example.crate.given use below-given
+from Rattle.example.specs use below as items_below
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+-- What was kept, and then what will be kept of the rest, is the whole answer.
+abbrev pub below {𝓁} : below-given {𝓁, _}
+below = record {
+  loop-x = λ now. now.kept ++ items_below now.limit now.x-iterator ≡ items_below now.limit now.items.now;
+}

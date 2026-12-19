@@ -1,3 +1,6 @@
+-- Copyright 2026 The smallvec-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
 -- The goals of `drain`, which takes a range out, and of `insert_from_slice`, which puts clones in.
 from RattleGenerated.Prelude use ThisTarget
 mod Ranges {𝓁} ⦃this_target : ThisTarget⦄ where

@@ -1,3 +1,6 @@
+-- Copyright 2026 The smallvec-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
 -- The laws of comparing and hashing. A `SmallVec` compares and hashes as the list of its elements, so they
 -- are the laws of lists, which Rattle's library proves.
 from RattleGenerated.Prelude use ThisTarget

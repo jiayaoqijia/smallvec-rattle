@@ -1,3 +1,6 @@
+// Copyright 2026 The smallvec-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A vector that keeps up to `N` elements in place, and uses the heap only when it has more.
 //!
 //! `SmallVec<T, N>` does what `SmallVec<[T; N]>` of the Rust crate `smallvec` does. A contract sees the list
