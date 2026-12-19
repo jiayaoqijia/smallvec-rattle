@@ -1,0 +1,190 @@
+//! Moves the elements out of a `SmallVec`.
+
+use crate::inline::drop_range;
+use crate::{Place, SmallVec};
+use std::iter::FusedIterator;
+use std::marker::Model;
+use std::mem;
+use std::slot::{self, Slot};
+use std::vec;
+
+/// A contract sees the elements that are left.
+#[derive(Drop)]
+pub struct IntoIter<T, const N: usize> {
+    left: Left<T, N>,
+}
+
+#[derive(Drop)]
+enum Left<T, const N: usize> {
+    Inline(Window<T, N>),
+    Heap(vec::IntoIter<T>),
+}
+
+/// The slots from `start` up to `end` are full.
+struct Window<T, const N: usize> {
+    slots: [Slot<T>; N],
+    start: usize,
+    end: usize,
+
+    ghost inside: { start ≤ end × end ≤ length slots },
+    ghost full: { specs.slot.AreFullIn slots start end },
+}
+
+impl<T, const N: usize> Model for IntoIter<T, N> {
+    ghost Value = { List T };
+    ghost IntoIter = { λ left. left };
+}
+
+impl<T, const N: usize> Model for Left<T, N> {
+    ghost Value = { List T };
+    ghost Inline = { λ items. items };
+    ghost Heap = { λ items. items };
+}
+
+impl<T, const N: usize> Model for Window<T, N> {
+    ghost Value = { List T };
+    ghost Window = { λ slots start end. specs.slot.contents (specs.slice.between slots start end) };
+}
+
+impl<T: Drop, const N: usize> Drop for Window<T, N> {
+    ghost dropped = { λ elements. specs.vec.All elements T-Drop.dropped };
+
+    #[inline]
+    fn drop(&mut self) {
+        let start = self.start;
+        self.start = self.end;
+        drop_range(&mut self.slots, start, self.end);
+    }
+}
+
+impl<T, const N: usize> Window<T, N> {
+    #[inline]
+    fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.end - self.start
+    }
+
+    #[inline]
+    fn next(&mut self) -> Option<T>
+        ensures { specs.iter.Lifted {0} specs.iter.YieldsFirst self.old result self.new }
+    {
+        let index = self.start;
+        if index == self.end {
+            return None;
+        }
+        self.start = index + 1;
+        Some(self.slots[index].take())
+    }
+
+    #[inline]
+    fn next_back(&mut self) -> Option<T>
+        ensures { specs.iter.Lifted {0} specs.iter.YieldsLast self.old result self.new }
+    {
+        if self.start == self.end {
+            return None;
+        }
+        let index = self.end - 1;
+        self.end = index;
+        Some(self.slots[index].take())
+    }
+
+    #[inline]
+    fn as_slice(&self) -> &[T]
+        ensures { result.now ≡ self.now }
+    {
+        let slots: &[Slot<T>] = &self.slots;
+        slot::values(slots.split_at(self.end).0.split_at(self.start).1)
+    }
+}
+
+impl<T, const N: usize> IntoIter<T, N> {
+    /// Those that are left.
+    #[inline]
+    pub fn as_slice(&self) -> &[T]
+        ensures { result.now ≡ self.now }
+    {
+        match &self.left {
+            Left::Inline(items) => items.as_slice(),
+            Left::Heap(items) => items.as_slice(),
+        }
+    }
+}
+
+impl<T, const N: usize> Iterator for IntoIter<T, N> {
+    type Item = T;
+
+    ghost next_gives = { specs.iter.Lifted specs.iter.YieldsFirst };
+    ghost remaining = { specs.remaining.from_first λ it. it };
+
+    #[inline]
+    fn next(&mut self) -> Option<T> {
+        match &mut self.left {
+            Left::Inline(items) => items.next(),
+            Left::Heap(items) => items.next(),
+        }
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.len();
+        (len, Some(len))
+    }
+}
+
+impl<T, const N: usize> FusedIterator for IntoIter<T, N> {}
+
+impl<T, const N: usize> DoubleEndedIterator for IntoIter<T, N> {
+    ghost next_back_gives = { specs.iter.Lifted specs.iter.YieldsLast };
+    ghost remaining_back = { specs.remaining.from_last λ it. it };
+
+    #[inline]
+    fn next_back(&mut self) -> Option<T> {
+        match &mut self.left {
+            Left::Inline(items) => items.next_back(),
+            Left::Heap(items) => items.next_back(),
+        }
+    }
+}
+
+impl<T, const N: usize> ExactSizeIterator for IntoIter<T, N> {
+    ghost len_gives = { λ it len. len ≡ length it };
+
+    #[inline]
+    fn len(&self) -> usize {
+        match &self.left {
+            Left::Inline(items) => items.len(),
+            Left::Heap(items) => items.len(),
+        }
+    }
+}
+
+impl<T: Drop, const N: usize> IntoIterator for SmallVec<T, N> {
+    type Item = T;
+    type IntoIter = IntoIter<T, N>;
+
+    ghost into_iter_gives = { λ it made. made ≡ it };
+    ghost sized = { specs.remaining.as_itself length };
+
+    #[inline]
+    fn into_iter(self) -> IntoIter<T, N> {
+        iterate(self)
+    }
+}
+
+#[inline]
+pub(crate) fn iterate<T: Drop, const N: usize>(items: SmallVec<T, N>) -> IntoIter<T, N>
+    ensures { result ≡ items }
+    panics_only_if { ⊥ }
+{
+    let left = match items.place {
+        Place::Inline(mut items) => {
+            let (slots, end) = items.take_slots();
+            // It has no elements now, so there is nothing to drop.
+            mem::forget(items);
+            Left::Inline(Window { slots, start: 0, end })
+        }
+        Place::Heap(items) => Left::Heap(items.into_iter()),
+    };
+    IntoIter { left }
+}

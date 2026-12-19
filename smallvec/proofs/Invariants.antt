@@ -1,0 +1,127 @@
+-- What each loop keeps, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.alloc.specs.Lists use dedup_onto
+from Rattle.alloc.specs.Vec use Retains
+from Rattle.core.specs.Traits.Clone use Appends, or_itself
+from Rattle.core.specs.Traits.Iterator use Yields
+from Rattle.core.specs.Unsafe.Slot.Owning use decode
+use Rattle.smallvec.crate.given {𝓁} as asked_for
+from Rattle.smallvec.crate.given {𝓁} use
+    inline-Inline-is_parametric-goal, into_iter-Window-is_parametric-goal
+from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
+from RattleOwnership.Ends use Ends
+from RattleOwnership.Model use Model, number, pair
+from native.List use drop, get_elem?, length, length-map, replicate, take
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use none, none-ne-some, some, some-injective
+from std.Path use refl, sym, ◌≡◌
+
+-- Whether a slot is empty doesn't depend on how its value is read.
+-- This is from Rattle's tests/programs/by_hand/slots (Apache-2.0).
+stays_empty : {A B : Type 0} (f : Model → A) (g : Model → B) (π : Ends) (ms : List Model) (i : ℕ)
+    → get_elem? (map (decode (λ _. f) π) ms) i ≡ some none
+    → get_elem? (map (decode (λ _. g) π) ms) i ≡ some none
+stays_empty _ _ _ [] _ e = absurd (none-ne-some none e)
+stays_empty _ _ _ (number _ ∷ _) zero _ = refl
+stays_empty f _ _ (pair m _ ∷ _) zero e =
+    absurd (none-ne-some (f m) (sym (some-injective (some (f m)) none e)))
+stays_empty f g π (_ ∷ rest) (suc i) e = stays_empty f g π rest i e
+
+pub inline-Inline-is_parametric : inline-Inline-is_parametric-goal
+inline-Inline-is_parametric _ _ π read _ _ =
+    (λ it. record {
+      lower = record {
+        packed = (grind only (it.lower.packed.0, length-map),
+            λ i low high e. it.lower.packed.1 i low high (stays_empty read read_code π _ i e));
+      };
+    },
+      λ it. record {
+        lower = record {
+          packed = (grind only (it.lower.packed.0, length-map),
+              λ i low high e. it.lower.packed.1 i low high (stays_empty read_code read π _ i e));
+        };
+      })
+
+pub into_iter-Window-is_parametric : into_iter-Window-is_parametric-goal
+into_iter-Window-is_parametric _ _ π read _ _ =
+    (λ it. record {
+      lower = record {
+        inside = grind only (it.lower.inside, length-map);
+        full = λ i low high e. it.lower.full i low high (stays_empty read read_code π _ i e);
+      };
+    },
+      λ it. record {
+        lower = record {
+          inside = grind only (it.lower.inside, length-map);
+          full = λ i low high e. it.lower.full i low high (stays_empty read_code read π _ i e);
+        };
+      })
+
+-- The slots that are left are as they were, and each value before `index` has been dropped.
+abbrev pub inline-drop_range : (g : _) → asked_for.inline-drop_range-given g
+inline-drop_range g = record {
+  loop-index = λ now.
+      (now.args.start ≤ now.index × now.index ≤ now.end × (length now.slots.old ≡ length now.args.slots.old))
+      × ((i : ℕ) → (i < now.args.start) ⊎ (now.index ≤ i)
+          → get_elem? now.slots.old i ≡ get_elem? now.args.slots.old i)
+      × ((i : ℕ) (value : g.T.Value) → now.args.start ≤ i → i < now.index
+          → get_elem? now.args.slots.old i ≡ some (some value)
+          → g.T-Drop.dropped value);
+  loop-index-measure = λ now. now.end - now.index;
+}
+
+abbrev pub inline-impl-Inline-T-N-2-from_vec : (g : _) → asked_for.inline-impl-Inline-T-N-2-from_vec-given g
+inline-impl-Inline-T-N-2-from_vec _ = record {
+  loop-item = λ now. now.made ++ now.item-iterator ≡ now.args.items;
+}
+
+abbrev pub from_array : (g : _) → asked_for.from_array-given g
+from_array _ = record { loop-item = λ now. now.made ++ now.item-iterator ≡ now.args.items; }
+
+abbrev pub impl-SmallVec-T-N-2-append : (g : _) → asked_for.impl-SmallVec-T-N-2-append-given g
+impl-SmallVec-T-N-2-append _ = record {
+  loop-item = λ now. now.self.old ++ now.item-iterator ≡ now.args.self.old ++ now.args.other.old;
+}
+
+-- This and the one for `keep` are from Rattle's library/std/proofs/Invariants/Deque.antt
+-- (Copyright 2026 Anthropic PBC, Apache-2.0), with the names of this crate.
+abbrev pub impl-SmallVec-T-N-3-resize : (g : _) → asked_for.impl-SmallVec-T-N-3-resize-given g
+impl-SmallVec-T-N-3-resize g = record {
+  loop-missing = λ now.
+      ((now.value ≡ now.args.value) × 0 < now.missing × now.missing ≤ now.missing-initial)
+      × Appends (or_itself g.T-Clone.is_clone) now.args.self.old
+          (replicate (now.missing-initial - now.missing) now.value) now.self.old;
+  loop-missing-measure = λ now. now.missing;
+}
+
+-- What is kept so far and what `keep` is yet to choose of the rest is what it chooses of all.
+abbrev pub picking-keep : (g : _) → asked_for.picking-keep-given g
+picking-keep g = record {
+  loop-index = λ now.
+      (now.kept ≤ now.index × now.index ≤ now.len × (length now.items.old ≡ now.len))
+      × ((later : List g.T.Value)
+          → Retains g.F-FnMut.post now.keep (drop now.index now.items.old) later
+          → Retains g.F-FnMut.post now.args.keep now.args.items.old (take now.kept now.items.old ++ later));
+  loop-index-measure = λ now. now.len - now.index;
+}
+
+abbrev pub picking-keep_new : (g : _) → asked_for.picking-keep_new-given g
+picking-keep_new g = record {
+  loop-index = λ now.
+      (0 < now.kept × now.kept ≤ now.index × now.index ≤ now.len × (length now.items.old ≡ now.len))
+      × (dedup_onto g.T-PartialEq.eq (take now.kept now.items.old) (drop now.index now.items.old)
+          ≡ dedup_onto g.T-PartialEq.eq [] now.args.items.old);
+  loop-index-measure = λ now. now.len - now.index;
+}
+
+abbrev pub traits-impl-SmallVec-T-N-push_all : (g : _) → asked_for.traits-impl-SmallVec-T-N-push_all-given g
+traits-impl-SmallVec-T-N-push_all g = record {
+  loop-items = λ now.
+      (added : List g.T.Value)
+      × Yields g.I-Iterator.next_gives now.args.items added now.items
+      × (now.self.old ≡ now.args.self.old ++ added);
+}

@@ -1,0 +1,156 @@
+-- The goals of the loops that add one element at a time.
+from RattleGenerated.Prelude use ThisTarget
+mod Filling {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Traits.Iterator use then_drains, yields_one_more
+from Rattle.core.specs.Traits.Clone use AreClones, Relation
+from Rattle.core.specs.Traits.Iterator use Lifted, YieldsFirst
+use Rattle.smallvec.crate.needs {𝓁} as needs
+from native.List use replicate, take, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} {A : Type 0} {old new : List A} {result : Option A} where
+  -- The iterator had an item, which is added.
+  adds : Lifted {ℓ} YieldsFirst old result new
+      → {x : A} → result ≡ some x
+      → (made all : List A) {pushed : List A} → made ++ old ≡ all → pushed ≡ made ++ [ x ]
+      → pushed ++ new ≡ all
+  adds step {x} is made all so_far pushed =
+      let first : old ≡ x ∷ new = (subst (λ it. Lifted {ℓ} YieldsFirst old it new) is step).lower in
+      ap (λ it. it ++ new) pushed
+      ∙ append_assoc made [ x ] new
+      ∙ ap (λ it. made ++ it) (sym first)
+      ∙ so_far
+
+  -- It had none.
+  ends : Lifted {ℓ} YieldsFirst old result new
+      → result ≡ none
+      → (made all : List A) → made ++ old ≡ all
+      → made ≡ all
+  ends step is made all so_far =
+      let nothing : old ≡ [] = (subst (λ it. Lifted {ℓ} YieldsFirst old it new) is step).lower.0 in
+      sym (append-nil made) ∙ ap (λ it. made ++ it) (sym nothing) ∙ so_far
+
+-- These and the answers for `resize` are from Rattle's proof of `VecDeque::resize`, library/std/proofs/Collections/Deque
+-- (Copyright 2026 Anthropic PBC, Apache-2.0), with the names of this crate.
+mod _ {A : Type 0} (R : Relation A) (value : A) where
+  no_clones : (count : ℕ) → count ≡ 0 → AreClones R (replicate count value) []
+  unfolding replicate
+  no_clones zero _ = tt
+  no_clones (suc _) is = absurd (omega only is)
+
+  clone_after : (count : ℕ) (made : List A) (x : A)
+      → AreClones R (replicate count value) made
+      → R value x
+      → AreClones R (replicate (suc count) value) (made ++ [ x ])
+  unfolding replicate
+  clone_after zero [] _ _ last = (last, tt)
+  clone_after (suc count) (_ ∷ made) x (first, rest) last = (first, clone_after count made x rest last)
+  clone_after zero (_ ∷ _) _ never _ = absurd never
+  clone_after (suc _) [] _ never _ = absurd never
+
+  one_more : (count more : ℕ) (made : List A) (x : A)
+      → AreClones R (replicate count value) made
+      → R value x
+      → suc count ≡ more
+      → AreClones R (replicate more value) (made ++ [ x ])
+  one_more count _ made x so_far last is =
+      subst (λ n. AreClones R (replicate n value) (made ++ [ x ])) is (clone_after count made x so_far last)
+
+pub inline-impl-Inline-T-N-2-from_vec-loop-item-preserved : needs.inline-impl-Inline-T-N-2-from_vec-loop-item-preserved-goal
+inline-impl-Inline-T-N-2-from_vec-loop-item-preserved _ known =
+    adds known.next.ensures.value known.in-Some.is known.loop-item.made known.args.items known.loop-item.invariant
+      known.push.ensures.value
+
+pub inline-impl-Inline-T-N-2-from_vec-returns : needs.inline-impl-Inline-T-N-2-from_vec-returns-goal
+inline-impl-Inline-T-N-2-from_vec-returns _ known =
+    ends known.next.ensures.value known.in-None.is known.loop-item.made known.args.items known.loop-item.invariant
+
+pub from_array-loop-item-preserved : needs.from_array-loop-item-preserved-goal
+from_array-loop-item-preserved _ known =
+    adds known.next.ensures.value known.in-Some.is known.loop-item.made known.args.items known.loop-item.invariant
+      known.push.ensures.value
+
+pub from_array-returns : needs.from_array-returns-goal
+from_array-returns _ known =
+    ends known.next.ensures.value known.in-None.is known.loop-item.made known.args.items known.loop-item.invariant
+
+pub impl-SmallVec-T-N-2-append-loop-item-preserved : needs.impl-SmallVec-T-N-2-append-loop-item-preserved-goal
+impl-SmallVec-T-N-2-append-loop-item-preserved _ known =
+    adds known.next.ensures.value known.in-Some.is known.loop-item.self _ known.loop-item.invariant
+      known.push.ensures.value
+
+pub impl-SmallVec-T-N-2-append-returns-clause-gains : needs.impl-SmallVec-T-N-2-append-returns-clause-gains-goal
+impl-SmallVec-T-N-2-append-returns-clause-gains _ known =
+    known.end-self
+    ∙ ends known.next.ensures.value known.in-None.is known.loop-item.self _ known.loop-item.invariant
+
+pub traits-impl-SmallVec-T-N-push_all-loop-items-init : needs.traits-impl-SmallVec-T-N-push_all-loop-items-init-goal
+traits-impl-SmallVec-T-N-push_all-loop-items-init _ known =
+    ([], record { lower = refl }, known.reserve.ensures.value ∙ sym (append-nil known.args.self.old))
+
+pub traits-impl-SmallVec-T-N-push_all-loop-items-preserved : needs.traits-impl-SmallVec-T-N-push_all-loop-items-preserved-goal
+traits-impl-SmallVec-T-N-push_all-loop-items-preserved g known =
+    let it = known.loop-items in
+    let (added, so_far, is) = it.invariant in
+    let x = known.in-Some.field-0 in
+    let gives = g.I-Iterator.next_gives in
+    let step = subst (λ result. gives it.items result known.borrow-next.new) known.in-Some.is known.next.ensures.value in
+    (added ++ [ x ], yields_one_more gives known.args.items added so_far step,
+      known.push.ensures.value ∙ ap (λ list. list ++ [ x ]) is ∙ append_assoc known.args.self.old added [ x ])
+
+pub traits-impl-SmallVec-T-N-push_all-returns : needs.traits-impl-SmallVec-T-N-push_all-returns-goal
+traits-impl-SmallVec-T-N-push_all-returns g known =
+    let it = known.loop-items in
+    let (added, so_far, is) = it.invariant in
+    let gives = g.I-Iterator.next_gives in
+    let step = subst (λ result. gives it.items result known.borrow-next.new) known.in-None.is known.next.ensures.value in
+    (added, then_drains gives known.args.items added so_far step, known.end-self ∙ is)
+
+-- ---- Resizing
+
+pub impl-SmallVec-T-N-3-resize-returns-then-len-old_len : needs.impl-SmallVec-T-N-3-resize-returns-then-len-old_len-goal
+impl-SmallVec-T-N-3-resize-returns-then-len-old_len _ known =
+    ([], no_clones _ known.args.value _ (omega only (known.if-len-old_len.is, known.len-old_len.ensures.value)),
+      known.truncate.ensures.keeps ∙ sym (append-nil (take known.args.len known.args.self.old)))
+
+pub impl-SmallVec-T-N-3-resize-loop-missing-init : needs.impl-SmallVec-T-N-3-resize-loop-missing-init-goal
+impl-SmallVec-T-N-3-resize-loop-missing-init _ known =
+    ((refl, omega only (known.missing.is, known.if-len-old_len.is), omega),
+      ([], no_clones _ known.args.value _ omega,
+        known.reserve.ensures.value ∙ sym (append-nil known.args.self.old)))
+
+pub impl-SmallVec-T-N-3-resize-loop-missing-preserved : needs.impl-SmallVec-T-N-3-resize-loop-missing-preserved-goal
+impl-SmallVec-T-N-3-resize-loop-missing-preserved _ known =
+    let ((same, low, high), (made, so_far, is_made)) = known.loop-missing.invariant in
+    let x = known.clone.result in
+    ((same, omega only (known.loop-missing-test.is, known.missing-2.is), omega only (high, known.missing-2.is)),
+      (made ++ [ x ], one_more _ known.args.value _ _ made x so_far (inr known.clone.ensures.value)
+        (omega only (low, high, known.loop-missing-test.is, known.missing-2.is)),
+        known.push.ensures.value
+        ∙ ap (λ list. list ++ [ x ]) is_made
+        ∙ append_assoc known.args.self.old made [ x ]))
+
+pub impl-SmallVec-T-N-3-resize-returns : needs.impl-SmallVec-T-N-3-resize-returns-goal
+impl-SmallVec-T-N-3-resize-returns _ known =
+    let ((_, low, high), (made, so_far, is_made)) = known.loop-missing.invariant in
+    let x = known.args.value in
+    let old = known.args.self.old in
+    let size = known.len-old_len.ensures.value in
+    (made ++ [ x ], one_more _ x _ _ made x so_far (inl refl)
+        (omega only (low, high, known.loop-missing-test.is, known.missing.is, size)),
+      known.push-2.ensures.value
+      ∙ ap (λ list. list ++ [ x ]) is_made
+      ∙ append_assoc old made [ x ]
+      ∙ ap (λ list. list ++ (made ++ [ x ]))
+          (sym (take_of_length-le old (omega only (known.if-len-old_len.is, size)))))
+
+-- ---- Panics
+
+pub impl-SmallVec-T-N-3-from_slice-extend_from_slice-allowed : needs.impl-SmallVec-T-N-3-from_slice-extend_from_slice-allowed-goal
+impl-SmallVec-T-N-3-from_slice-extend_from_slice-allowed g known (item, cause) =
+    inl (inl (record { now = item }, cause))

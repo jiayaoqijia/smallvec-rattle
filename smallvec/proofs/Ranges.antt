@@ -1,0 +1,124 @@
+-- The goals of `drain`, which takes a range out, and of `insert_from_slice`, which puts clones in.
+from RattleGenerated.Prelude use ThisTarget
+mod Ranges {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.alloc.contracts use vec-into_iter-IntoIter-read-Hidden
+from Rattle.core.specs.Lemmas.Traits.Clone use length-clones
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.core.specs.Sequences.Slice.Bound use Picks, first_index
+use Rattle.smallvec.crate.needs {𝓁} as needs
+from native.List use
+    drop, drop-append_of_le, drop-drop, drop-take, drop_left, length, lengths, take,
+    take-append_of_le, take_left
+from std.List use List, append_assoc, ◌++◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} (items : List A) (start end count : ℕ) (fits : start ≤ end × end ≤ length items)
+    (is_count : count ≡ end - start) where
+  after_range : drop count (drop start items) ≡ drop end items
+  after_range = drop-drop count start items ∙ ap (λ n. drop n items) (omega only (fits, is_count))
+
+  the_range : take count (drop start items) ≡ between items start end
+  the_range = ap (λ n. take n (drop start items)) is_count ∙ sym (drop-take start end items)
+
+  -- `drain` turns what is from `start` on, so that the range comes last.
+  turned : {whole front rest : List A}
+      → whole ≡ front ++ rest
+      → front ≡ take start items
+      → rest ≡ drop count (drop start items) ++ take count (drop start items)
+      → whole ≡ (take start items ++ drop end items) ++ between items start end
+  turned {rest = rest} is is_front is_rest =
+      is
+      ∙ ap (λ it. it ++ rest) is_front
+      ∙ ap (λ it. take start items ++ it) (
+        is_rest
+        ∙ ap (λ it. it ++ take count (drop start items)) after_range
+        ∙ ap (λ it. drop end items ++ it) the_range)
+      ∙ sym (append_assoc (take start items) (drop end items) (between items start end))
+
+  left_over : {whole : List A}
+      → whole ≡ (take start items ++ drop end items) ++ between items start end
+      → (kept : ℕ) → kept ≡ length whole - count
+      → kept ≡ length (take start items ++ drop end items)
+  left_over is kept is_kept =
+      is_kept ∙ ap (λ list. length list - count) is ∙ grind only (lengths, fits, is_count)
+
+pub impl-SmallVec-T-N-2-drain-returns :
+    ⦃the-vec-into_iter-IntoIter-read : vec-into_iter-IntoIter-read-Hidden {𝓁}⦄
+    → needs.impl-SmallVec-T-N-2-drain-returns-goal
+impl-SmallVec-T-N-2-drain-returns g known =
+    let old = known.args.self.old in
+    let range = known.args.range in
+    let start = known.range-start.result.start in
+    let end = known.range-start.result.end in
+    let count = known.count.result in
+    let picked =
+        subst (λ len. Picks (g.R-RangeBounds.starts_at range) (g.R-RangeBounds.ends_at range) len
+            λ a b. (start ≡ a) × (end ≡ b))
+          known.len.ensures.value known.range-start.ensures.value in
+    let (first, last, starts, ends, ordered, inside, (is_start, is_end)) = picked in
+    let fits : start ≤ end × end ≤ length old =
+        (omega only (ordered, is_start, is_end), omega only (inside, is_end)) in
+    let slice = known.as_mut_slice.ensures.before in
+    let rest = known.split_at_mut.ensures.rest ∙ ap (drop start) slice in
+    let whole = turned old start end count fits known.count.is
+        (known.as_mut_slice.ensures.after ∙ known.end-value-2 ∙ known.split_at_mut.ensures.writes_back)
+        (known.end-value.0 ∙ known.split_at_mut.ensures.front ∙ ap (take start) slice)
+        (known.end-value.1.0 ∙ known.rotate_left.ensures.value
+          ∙ ap (λ it. drop count it ++ take count it) rest) in
+    let kept = left_over old start end count fits known.count.is whole known.kept.result
+        (known.kept.is ∙ ap (λ n. n - count) known.len-2.ensures.value) in
+    let front = take start old ++ drop end old in
+    let back = between old start end in
+    let given : known.iterate.result ≡ back =
+        known.iterate.ensures.value
+        ∙ known.split_off.ensures.rest
+        ∙ ap (drop known.kept.result) whole
+        ∙ ap (λ n. drop n (front ++ back)) kept
+        ∙ drop_left front back in
+    let left : known.args.self.new ≡ front =
+        known.split_off.ensures.front
+        ∙ ap (take known.kept.result) whole
+        ∙ ap (λ n. take n (front ++ back)) kept
+        ∙ take_left front back in
+    (first, last, starts, ends, ordered, inside,
+      (given ∙ ap (λ n. between old n end) is_start ∙ ap (between old (first_index first)) is_end,
+        left
+        ∙ ap (λ n. take n old ++ drop end old) is_start
+        ∙ ap (λ n. take (first_index first) old ++ drop n old) is_end))
+
+pub impl-SmallVec-T-N-3-insert_from_slice-returns-clause-puts : needs.impl-SmallVec-T-N-3-insert_from_slice-returns-clause-puts-goal
+impl-SmallVec-T-N-3-insert_from_slice-returns-clause-puts _ known =
+    let old = known.args.self.old in
+    let index = known.args.index in
+    let (clones, are_clones, is_added) = known.extend_from_slice.ensures.value in
+    let inside : index ≤ length old = omega only (known.if-index-len.is, known.len.ensures.value) in
+    let all = known.as_mut_slice.ensures.before ∙ is_added in
+    let back = drop index old in
+    let turned = known.split_at_mut.result.1.old in
+    let is_turned : turned ≡ back ++ clones =
+        known.split_at_mut.ensures.rest ∙ ap (drop index) all ∙ drop-append_of_le index old clones inside in
+    let count : length clones ≡ known.len-2.result =
+        length-clones _ known.args.items.now clones are_clones ∙ sym known.len-2.ensures.value in
+    let others : length turned - known.len-2.result ≡ length back =
+        ap (λ list. length list - known.len-2.result) is_turned ∙ grind only (lengths, count) in
+    let rest : known.split_at_mut.result.1.new ≡ clones ++ back =
+        known.end-value.1.0
+        ∙ known.rotate_right.ensures.value
+        ∙ ap (λ n. drop n turned ++ take n turned) others
+        ∙ ap (λ it. drop (length back) it ++ take (length back) it) is_turned
+        ∙ ap (λ it. it ++ take (length back) (back ++ clones)) (drop_left back clones)
+        ∙ ap (λ it. clones ++ it) (take_left back clones) in
+    let front : known.split_at_mut.result.0.new ≡ take index old =
+        known.end-value.0
+        ∙ known.split_at_mut.ensures.front
+        ∙ ap (take index) all
+        ∙ take-append_of_le index old clones inside in
+    (clones, are_clones,
+      known.as_mut_slice.ensures.after
+      ∙ known.end-value-2
+      ∙ known.split_at_mut.ensures.writes_back
+      ∙ ap (λ it. it ++ known.split_at_mut.result.1.new) front
+      ∙ ap (λ it. take index old ++ it) rest
+      ∙ sym (append_assoc (take index old) clones back))

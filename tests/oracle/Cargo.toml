@@ -1,0 +1,13 @@
+# Writes random runs of calls, with what the Rust crate's vector has after each.
+[package]
+name = "oracle"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+smallvec = { version = "=1.16.7", features = ["const_generics"] }
+
+[profile.release]
+debug-assertions = true
+overflow-checks = true

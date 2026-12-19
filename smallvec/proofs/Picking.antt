@@ -1,0 +1,111 @@
+-- The goals of `keep` and `keep_new`, which move the elements that stay to the front.
+-- `joins` and the answers for `keep` are from Rattle's proof of `VecDeque::retain`, library/std/proofs/Collections/Deque
+-- (Copyright 2026 Anthropic PBC, Apache-2.0), with the names of this crate.
+from RattleGenerated.Prelude use ThisTarget
+mod Picking {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.alloc.specs.Lists use dedup_onto, repeats
+from Rattle.alloc.specs.Vec use Retains
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set_other, at_set_same, at_take, drop_next, same_elements
+from Rattle.core.specs.Sequences.Slice use Swaps
+use Rattle.smallvec.crate.needs {𝓁} as needs
+from Rattle.smallvec.crate.proofs.Runs use at_dropped
+from native.List use drop, drop_of_length-le, get_elem?, get_elem?-eq-none, length, lengths, take
+from std.Bool use cond
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  at_rest : (front back : List A) (i : ℕ)
+      → length front ≤ i → get_elem? (front ++ back) i ≡ get_elem? back (i - length front)
+  at_rest front back i past = at_back front back i (i - length front) omega
+
+  at_first : (x : A) (rest : List A) (i : ℕ) → i ≡ 0 → get_elem? (x ∷ rest) i ≡ some x
+  at_first x rest _ is = ap (get_elem? (x ∷ rest)) is
+
+ruleset by_index = (lengths, at_front, at_rest, at_take, at_dropped, at_first, get_elem?-eq-none)
+
+mod _ {A : Type 0} (old new : List A) (kept index : ℕ) (x : A) where
+  -- The element at `index` joins those that are kept.
+  joins : kept ≤ index → get_elem? old index ≡ some x → Swaps (record { old = old; new = new }) kept index
+      → (take (kept + 1) new ≡ take kept old ++ [ x ])
+        × (drop (index + 1) new ≡ drop (index + 1) old)
+        × (length new ≡ length old)
+  joins before found (y, z, at_kept, at_index, is) =
+      let inside = at_bound old index found in
+      (same_elements _ _ λ k.
+          grind only (by_index, at_set_same, at_set_other, before, found, at_kept, at_index, is, inside),
+        same_elements _ _ λ k. grind only (by_index, at_set_other, before, is, inside),
+        grind only (lengths, is))
+
+pub picking-keep-loop-index-preserved : needs.picking-keep-loop-index-preserved-goal
+picking-keep-loop-index-preserved g known =
+    let it = known.loop-index in
+    let next = known.if-keep in
+    let (bounds, so_far) = it.invariant in
+    let x = known.element-items.value in
+    let found = known.element-items.is in
+    let front = take it.kept it.items in
+    let step : (take next.kept next.items ≡ cond known.keep.result (front ++ [ x ]) front)
+        × (drop known.index.result next.items ≡ drop (it.index + 1) it.items)
+        × (length next.items ≡ length it.items) =
+        elim next.branch [
+          | inl way ↦ grind (joins it.items way.borrow-swap.new it.kept it.index x bounds.0 found way.swap.ensures.value)
+          | inr way ↦ grind
+        ] in
+    (grind step.2, λ later retains.
+      let kept = cond known.keep.result (x ∷ later) later in
+      let ahead : x ∷ drop known.index.result next.items ≡ drop it.index it.items =
+          grind only (step.1, drop_next it.items it.index found) in
+      let all =
+          so_far kept (
+            subst (λ list. Retains g.F-FnMut.post it.keep list kept) ahead
+              (known.keep.result, known.borrow-keep.new, later, known.keep.ensures.value, retains, refl)) in
+      let same : front ++ kept ≡ take next.kept next.items ++ later =
+          elim next.branch [ inl way ↦ grind (step.0, append_assoc front [ x ] later) | inr way ↦ grind step.0 ] in
+      subst (Retains g.F-FnMut.post known.args.keep known.args.items.old) same all)
+
+pub picking-keep-returns : needs.picking-keep-returns-goal
+picking-keep-returns g known =
+    let it = known.loop-index in
+    let none_left : drop it.index it.items ≡ [] = drop_of_length-le it.items {i = it.index} grind in
+    let same : take it.kept it.items ++ [] ≡ take it.kept known.args.items.new =
+        append-nil _ ∙ ap (take it.kept) (sym known.end-items) in
+    subst (Retains g.F-FnMut.post known.args.keep known.args.items.old) same
+      (it.invariant.1 []
+        (subst (λ list. Retains g.F-FnMut.post it.keep list []) (sym none_left) (record { lower = refl })))
+
+pub picking-keep_new-loop-index-preserved : needs.picking-keep_new-loop-index-preserved-goal
+picking-keep_new-loop-index-preserved g known =
+    let it = known.loop-index in
+    let next = known.if-not-eq in
+    let eq = g.T-PartialEq.eq in
+    let (bounds, so_far) = it.invariant in
+    let x = known.element-items.value in
+    let found = known.element-items.is in
+    let front = take it.kept it.items in
+    let size : length front ≡ it.kept = grind only (lengths, bounds) in
+    let latest : get_elem? front (length front - 1) ≡ some known.element-items-2.value =
+        ap (λ n. get_elem? front (n - 1)) size
+        ∙ at_take it.items it.kept (it.kept - 1) (omega only bounds)
+        ∙ known.element-items-2.is in
+    let same : known.eq.result ≡ repeats eq x (get_elem? front (length front - 1)) =
+        known.eq.ensures.value ∙ ap (repeats eq x) (sym latest) in
+    let step : (take next.kept next.items ≡ cond known.eq.result front (front ++ [ x ]))
+        × (drop known.index.result next.items ≡ drop (it.index + 1) it.items)
+        × (length next.items ≡ length it.items) =
+        elim next.branch [
+          | inl way ↦
+              grind (joins it.items way.borrow-swap.new it.kept it.index x bounds.1 found way.swap.ensures.value)
+          | inr way ↦ grind
+        ] in
+    (grind step.2,
+      ap (λ list. dedup_onto eq list (drop known.index.result next.items))
+        (step.0 ∙ ap (λ it. cond it front (front ++ [ x ])) same)
+      ∙ ap (λ rest. dedup_onto eq front (x ∷ rest)) step.1
+      ∙ ap (dedup_onto eq front) (sym (drop_next it.items it.index found))
+      ∙ so_far)

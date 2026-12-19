@@ -1,0 +1,100 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Buffer
+pub mod Filling
+pub mod Moving
+pub mod Picking
+pub mod Ranges
+pub mod Runs
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub from Rattle.smallvec.crate.proofs.Buffer use
+    inline-drop_range-loop-index-preserved,
+    inline-drop_range-returns-clause-keeps,
+    inline-impl-Inline-T-N-2-truncate-invariant_of-self,
+    inline-impl-Inline-T-N-2-truncate-returns-clause-drops,
+    inline-impl-Inline-T-N-2-truncate-returns-clause-keeps,
+    inline-impl-Inline-T-N-2-truncate-returns-then-len-end-clause-drops,
+    inline-impl-Inline-T-N-2-truncate-returns-then-len-end-clause-keeps,
+    inline-impl-Inline-T-N-as_mut_slice-invariant_of-self,
+    inline-impl-Inline-T-N-as_mut_slice-returns-clause-after,
+    inline-impl-Inline-T-N-as_mut_slice-returns-clause-before,
+    inline-impl-Inline-T-N-as_mut_slice-values_mut-requires,
+    inline-impl-Inline-T-N-as_slice-returns,
+    inline-impl-Inline-T-N-as_slice-values-requires,
+    inline-impl-Inline-T-N-capacity-returns,
+    inline-impl-Inline-T-N-extend_from_slice-clone_from-requires,
+    inline-impl-Inline-T-N-extend_from_slice-invariant_of-self,
+    inline-impl-Inline-T-N-extend_from_slice-returns,
+    inline-impl-Inline-T-N-extend_from_slice-split_at_mut-2-requires,
+    inline-impl-Inline-T-N-from_array-invariant_of-result,
+    inline-impl-Inline-T-N-from_array-returns,
+    inline-impl-Inline-T-N-insert-in_bounds-self-slots,
+    inline-impl-Inline-T-N-insert-invariant_of-self,
+    inline-impl-Inline-T-N-insert-move_within-requires-clause-target_fits,
+    inline-impl-Inline-T-N-insert-overflow_add-index,
+    inline-impl-Inline-T-N-insert-overflow_add-len,
+    inline-impl-Inline-T-N-insert-panic!abort-allowed,
+    inline-impl-Inline-T-N-insert-returns,
+    inline-impl-Inline-T-N-is_full-returns,
+    inline-impl-Inline-T-N-len-returns-clause-is,
+    inline-impl-Inline-T-N-pop-invariant_of-self,
+    inline-impl-Inline-T-N-pop-returns-clause-last,
+    inline-impl-Inline-T-N-pop-returns-clause-rest,
+    inline-impl-Inline-T-N-push-in_bounds-self-slots,
+    inline-impl-Inline-T-N-push-invariant_of-self,
+    inline-impl-Inline-T-N-push-overflow_add-len,
+    inline-impl-Inline-T-N-push-returns,
+    inline-impl-Inline-T-N-remove-invariant_of-self,
+    inline-impl-Inline-T-N-remove-panic!abort-allowed,
+    inline-impl-Inline-T-N-remove-returns,
+    inline-impl-Inline-T-N-remove-returns-clause-rest,
+    inline-impl-Inline-T-N-split_off-invariant_of-result,
+    inline-impl-Inline-T-N-split_off-invariant_of-self,
+    inline-impl-Inline-T-N-split_off-panic!abort-allowed,
+    inline-impl-Inline-T-N-split_off-returns-clause-front,
+    inline-impl-Inline-T-N-split_off-returns-clause-rest,
+    inline-impl-Inline-T-N-swap_remove-get_mut-requires,
+    inline-impl-Inline-T-N-swap_remove-invariant_of-self,
+    inline-impl-Inline-T-N-swap_remove-invariant_of-self-2,
+    inline-impl-Inline-T-N-swap_remove-panic!abort-allowed,
+    inline-impl-Inline-T-N-swap_remove-returns,
+    inline-impl-Inline-T-N-swap_remove-returns-clause-rest,
+    inline-impl-Inline-T-N-swap_remove-returns-then-index-len,
+    inline-impl-Inline-T-N-swap_remove-returns-then-index-len-clause-rest,
+    inline-impl-Inline-T-N-take_array-returns-clause-takes,
+    inline-impl-Inline-T-N-take_array-take_array-requires,
+    inline-impl-Inline-T-N-take_to_heap-into_vec-requires-clause-full,
+    inline-impl-Inline-T-N-take_to_heap-returns-clause-takes
+pub from Rattle.smallvec.crate.proofs.Filling use
+    from_array-loop-item-preserved,
+    from_array-returns,
+    impl-SmallVec-T-N-2-append-loop-item-preserved,
+    impl-SmallVec-T-N-2-append-returns-clause-gains,
+    impl-SmallVec-T-N-3-from_slice-extend_from_slice-allowed,
+    impl-SmallVec-T-N-3-resize-loop-missing-init,
+    impl-SmallVec-T-N-3-resize-loop-missing-preserved,
+    impl-SmallVec-T-N-3-resize-returns,
+    impl-SmallVec-T-N-3-resize-returns-then-len-old_len,
+    inline-impl-Inline-T-N-2-from_vec-loop-item-preserved,
+    inline-impl-Inline-T-N-2-from_vec-returns,
+    traits-impl-SmallVec-T-N-push_all-loop-items-init,
+    traits-impl-SmallVec-T-N-push_all-loop-items-preserved,
+    traits-impl-SmallVec-T-N-push_all-returns
+pub from Rattle.smallvec.crate.proofs.Moving use
+    into_iter-impl-Drop-for-Window-T-N-drop-returns,
+    into_iter-impl-Window-T-N-as_slice-returns,
+    into_iter-impl-Window-T-N-as_slice-values-requires,
+    into_iter-impl-Window-T-N-len-returns,
+    into_iter-impl-Window-T-N-next-invariant_of-self,
+    into_iter-impl-Window-T-N-next-returns,
+    into_iter-impl-Window-T-N-next_back-invariant_of-self,
+    into_iter-impl-Window-T-N-next_back-returns
+pub from Rattle.smallvec.crate.proofs.Picking use
+    picking-keep-loop-index-preserved,
+    picking-keep-returns,
+    picking-keep_new-loop-index-preserved
+pub from Rattle.smallvec.crate.proofs.Ranges use
+    impl-SmallVec-T-N-2-drain-returns,
+    impl-SmallVec-T-N-3-insert_from_slice-returns-clause-puts

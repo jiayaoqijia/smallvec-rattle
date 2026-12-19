@@ -1,0 +1,39 @@
+//! Moving the elements that stay to the front of a slice.
+
+use std::marker::Unconditional;
+
+/// Moves those that `keep` wants to the front, in order, and says how many there are.
+#[inline]
+pub(crate) fn keep<T, F: FnMut(&T) -> bool + Unconditional + Drop>(items: &mut [T], mut keep: F) -> usize
+    ensures { specs.vec.Retains F-FnMut.post keep items.old (take result items.new) }
+{
+    let (len, mut index, mut kept) = (items.len(), 0, 0);
+    while index < len {
+        if keep(&items[index]) {
+            items.swap(kept, index);
+            kept += 1;
+        }
+        index += 1;
+    }
+    kept
+}
+
+/// Moves the first of each run of equal elements to the front, in order, and says how many there are.
+#[inline]
+pub(crate) fn keep_new<T: PartialEq>(items: &mut [T]) -> usize
+    ensures { take result items.new ≡ specs.lists.dedup_onto T-PartialEq.eq [] items.old }
+{
+    let len = items.len();
+    if len == 0 {
+        return 0;
+    }
+    let (mut index, mut kept) = (1, 1);
+    while index < len {
+        if !T::eq(&items[index], &items[kept - 1]) {
+            items.swap(kept, index);
+            kept += 1;
+        }
+        index += 1;
+    }
+    kept
+}

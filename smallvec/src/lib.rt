@@ -1,0 +1,524 @@
+//! A vector that keeps up to `N` elements in place, and uses the heap only when it has more.
+//!
+//! `SmallVec<T, N>` does what `SmallVec<[T; N]>` of the Rust crate `smallvec` does. A contract sees the list
+//! of its elements, as it does for a `Vec`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod inline;
+mod into_iter;
+mod picking;
+mod traits;
+
+pub use into_iter::IntoIter;
+
+use inline::Inline;
+use std::marker::{Model, Unconditional};
+use std::mem;
+use std::ops::{Range, RangeBounds};
+use core::slice;
+
+#[derive(Drop)]
+pub struct SmallVec<T, const N: usize> {
+    place: Place<T, N>,
+}
+
+/// Where the elements are. Those that went to the heap stay there until `shrink_to_fit`.
+#[derive(Drop)]
+enum Place<T, const N: usize> {
+    Inline(Inline<T, N>),
+    Heap(Vec<T>),
+}
+
+impl<T, const N: usize> Model for SmallVec<T, N> {
+    ghost Value = { List T };
+    ghost SmallVec = { λ place. place };
+}
+
+impl<T, const N: usize> Model for Place<T, N> {
+    ghost Value = { List T };
+    ghost Inline = { λ items. items };
+    ghost Heap = { λ items. items };
+}
+
+impl<T, const N: usize> SmallVec<T, N> {
+    #[inline]
+    pub fn new() -> SmallVec<T, N>
+        ensures { result ≡ [] }
+    {
+        SmallVec { place: Place::Inline(Inline::new()) }
+    }
+
+    /// It stays in place if `N` is enough.
+    #[inline]
+    pub fn with_capacity(capacity: usize) -> SmallVec<T, N>
+        ensures { result ≡ [] }
+    {
+        if capacity <= N {
+            return SmallVec::new();
+        }
+        SmallVec { place: Place::Heap(Vec::with_capacity(capacity)) }
+    }
+
+    /// All `N` elements, in place.
+    #[inline]
+    pub fn from_buf(items: [T; N]) -> SmallVec<T, N>
+        ensures { result ≡ items }
+    {
+        SmallVec { place: Place::Inline(Inline::from_array(items)) }
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        match &self.place {
+            Place::Inline(items) => items.len(),
+            Place::Heap(items) => items.len(),
+        }
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now) 0 }
+    {
+        self.len() == 0
+    }
+
+    /// How many elements fit before it needs more memory.
+    #[inline]
+    pub fn capacity(&self) -> usize
+        ensures { length self.now ≤ result }
+    {
+        match &self.place {
+            Place::Inline(items) => items.capacity(),
+            Place::Heap(items) => items.capacity(),
+        }
+    }
+
+    /// How many elements fit in place.
+    #[inline]
+    pub fn inline_size(&self) -> usize
+        ensures { result ≡ N }
+    {
+        N
+    }
+
+    /// Whether its elements are on the heap.
+    #[inline]
+    pub fn spilled(&self) -> bool
+        ensures { N < length self.now → result ≡ true }
+    {
+        match &self.place {
+            Place::Inline(items) => {
+                items.len();
+                false
+            }
+            Place::Heap(_) => true,
+        }
+    }
+
+    #[inline]
+    pub fn as_slice(&self) -> &[T]
+        ensures { result.now ≡ self.now }
+    {
+        match &self.place {
+            Place::Inline(items) => items.as_slice(),
+            Place::Heap(items) => items.as_slice(),
+        }
+    }
+
+    #[inline]
+    pub fn as_mut_slice(&mut self) -> &mut [T]
+        ensures before { result.old ≡ self.old }
+        ensures after { self.new ≡ result.new }
+    {
+        match &mut self.place {
+            Place::Inline(items) => items.as_mut_slice(),
+            Place::Heap(items) => items.as_mut_slice(),
+        }
+    }
+
+    #[inline]
+    pub fn pop(&mut self) -> Option<T>
+        ensures last { result ≡ specs.get_elem? self.old (length self.old - 1) }
+        ensures rest { self.new ≡ take (length self.old - 1) self.old }
+        ensures some { result ≡ None → length self.old ≡ 0 }
+    {
+        match &mut self.place {
+            Place::Inline(items) => items.pop(),
+            Place::Heap(items) => items.pop(),
+        }
+    }
+
+    #[inline]
+    pub fn remove(&mut self, index: usize) -> T
+        ensures value { specs.slice.HasAt self.old index result }
+        ensures rest { self.new ≡ take index self.old ++ drop (index + 1) self.old }
+        panics_only_if { length self.old ≤ index }
+    {
+        match &mut self.place {
+            Place::Inline(items) => items.remove(index),
+            Place::Heap(items) => items.remove(index),
+        }
+    }
+
+    /// Removes an element, and puts the last one in its place.
+    #[inline]
+    pub fn swap_remove(&mut self, index: usize) -> T
+        ensures value { specs.slice.HasAt self.old index result }
+        ensures rest { self.new ≡ specs.vec.swap_remove self.old index result }
+        panics_only_if { length self.old ≤ index }
+    {
+        match &mut self.place {
+            Place::Inline(items) => items.swap_remove(index),
+            Place::Heap(items) => items.swap_remove(index),
+        }
+    }
+
+    /// Its elements in a vector, with room for at least `additional` more. It is left with none.
+    #[inline(never)]
+    fn take_to_heap(&mut self, additional: usize) -> Vec<T>
+        ensures takes { result ≡ self.old }
+        ensures empties { self.new ≡ [] }
+    {
+        match &mut self.place {
+            Place::Inline(items) => items.take_to_heap(additional),
+            Place::Heap(items) => mem::take(items),
+        }
+    }
+}
+
+impl<T: Drop, const N: usize> SmallVec<T, N> {
+    /// Uses this vector from now on. It has no elements before.
+    #[inline]
+    fn put_on_heap(&mut self, items: Vec<T>)
+        requires { self.old ≡ [] }
+        ensures { self.new ≡ items }
+        panics_only_if { ⊥ }
+    {
+        match mem::replace(&mut self.place, Place::Heap(items)) {
+            Place::Inline(empty) => mem::forget(empty),
+            Place::Heap(empty) => empty.destroy_empty(),
+        }
+    }
+
+    /// It keeps the vector's memory, unless all that fits in there also fits in place.
+    pub fn from_vec(items: Vec<T>) -> SmallVec<T, N>
+        ensures { result ≡ items }
+    {
+        if items.capacity() <= N {
+            return SmallVec { place: Place::Inline(Inline::from_vec(items)) };
+        }
+        SmallVec { place: Place::Heap(items) }
+    }
+
+    #[inline]
+    pub fn push(&mut self, value: T)
+        ensures { self.new ≡ self.old ++ [ value ] }
+    {
+        match &mut self.place {
+            Place::Inline(items) => {
+                if !items.is_full() {
+                    items.push(value);
+                    return;
+                }
+            }
+            Place::Heap(items) => {
+                items.push(value);
+                return;
+            }
+        }
+        self.push_to_heap(value)
+    }
+
+    #[inline(never)]
+    fn push_to_heap(&mut self, value: T)
+        ensures { self.new ≡ self.old ++ [ value ] }
+    {
+        let mut items = self.take_to_heap(1);
+        items.push(value);
+        self.put_on_heap(items);
+    }
+
+    pub fn insert(&mut self, index: usize, value: T)
+        ensures { self.new ≡ take index self.old ++ (value ∷ drop index self.old) }
+        panics_only_if { length self.old < index }
+    {
+        match &mut self.place {
+            Place::Inline(items) => {
+                if !items.is_full() {
+                    items.insert(index, value);
+                    return;
+                }
+            }
+            Place::Heap(items) => {
+                items.insert(index, value);
+                return;
+            }
+        }
+        let mut items = self.take_to_heap(1);
+        items.insert(index, value);
+        self.put_on_heap(items);
+    }
+
+    /// Makes room for at least `additional` more elements.
+    pub fn reserve(&mut self, additional: usize)
+        ensures { self.new ≡ self.old }
+    {
+        match &mut self.place {
+            Place::Inline(items) => {
+                if additional <= items.capacity() - items.len() {
+                    return;
+                }
+            }
+            Place::Heap(items) => {
+                items.reserve(additional);
+                return;
+            }
+        }
+        let mut items = self.take_to_heap(additional);
+        items.reserve(additional);
+        self.put_on_heap(items);
+    }
+
+    /// Puts its elements back in place if they fit, and else gives back the memory that it doesn't need.
+    pub fn shrink_to_fit(&mut self)
+        ensures { self.new ≡ self.old }
+    {
+        let Place::Heap(items) = &mut self.place else {
+            return
+        };
+        if items.len() > N {
+            items.shrink_to_fit();
+            return;
+        }
+        let items = mem::take(items);
+        self.place = Place::Inline(Inline::from_vec(items));
+    }
+
+    /// Drops all but the first `len` elements, from front to back.
+    #[inline]
+    pub fn truncate(&mut self, len: usize)
+        ensures keeps { self.new ≡ take len self.old }
+        ensures drops { specs.vec.AllFrom len self.old T-Drop.dropped }
+    {
+        match &mut self.place {
+            Place::Inline(items) => items.truncate(len),
+            Place::Heap(items) => items.truncate(len),
+        }
+    }
+
+    #[inline]
+    pub fn clear(&mut self)
+        ensures empties { self.new ≡ [] }
+        ensures drops { specs.vec.All self.old T-Drop.dropped }
+    {
+        self.truncate(0);
+    }
+
+    /// Moves all of `other`'s elements to the end.
+    pub fn append<const M: usize>(&mut self, other: &mut SmallVec<T, M>)
+        ensures gains { self.new ≡ self.old ++ other.old }
+        ensures empties { other.new ≡ [] }
+    {
+        self.reserve(other.len());
+        for item in mem::take(other) {
+            self.push(item);
+        }
+    }
+
+    /// Removes and returns the elements from `start` on.
+    pub fn split_off(&mut self, start: usize) -> SmallVec<T, N>
+        ensures front { self.new ≡ take start self.old }
+        ensures rest { result ≡ drop start self.old }
+        panics_only_if { length self.old < start }
+    {
+        let place = match &mut self.place {
+            Place::Inline(items) => Place::Inline(items.split_off(start)),
+            Place::Heap(items) => Place::Heap(items.split_off(start)),
+        };
+        SmallVec { place }
+    }
+
+    /// Removes the elements in this range, and gives them in order.
+    ///
+    /// They are gone from here at once, and not only when the iterator is dropped.
+    pub fn drain<R: RangeBounds<usize> + Drop>(&mut self, range: R) -> IntoIter<T, N>
+        ensures {
+            specs.bound.Picks (R-RangeBounds.starts_at range) (R-RangeBounds.ends_at range) (length self.old)
+                λ start end.
+                  (result ≡ specs.slice.between self.old start end) × (self.new ≡ take start self.old ++ drop end self.old)
+        }
+        panics_only_if {
+            specs.bound.Misses (R-RangeBounds.starts_at range) (R-RangeBounds.ends_at range) (length self.old) (λ _ _. ⊤)
+            ⊎ R-RangeBounds.start_bound-allows this-call (record { now = range }) panic
+            ⊎ R-RangeBounds.end_bound-allows this-call (record { now = range }) panic
+            ⊎ R-Drop.drop-allows this-call range panic
+        }
+    {
+        let Range { start, end } = slice::range(range, ..self.len());
+        let count = end - start;
+        self.as_mut_slice().split_at_mut(start).1.rotate_left(count);
+        let kept = self.len() - count;
+        into_iter::iterate(self.split_off(kept))
+    }
+
+    /// Keeps the elements that `keep` wants, in order.
+    pub fn retain<F: FnMut(&T) -> bool + Unconditional + Drop>(&mut self, keep: F)
+        ensures { specs.vec.Retains F-FnMut.post keep self.old self.new }
+    {
+        match &mut self.place {
+            Place::Inline(items) => {
+                let kept = picking::keep(items.as_mut_slice(), keep);
+                items.truncate(kept);
+            }
+            Place::Heap(items) => items.retain(keep),
+        }
+    }
+
+    /// Keeps the first of each run of equal elements.
+    pub fn dedup(&mut self)
+    where
+        T: PartialEq,
+        ensures { self.new ≡ specs.lists.dedup_onto T-PartialEq.eq [] self.old }
+    {
+        match &mut self.place {
+            Place::Inline(items) => {
+                let kept = picking::keep_new(items.as_mut_slice());
+                items.truncate(kept);
+            }
+            Place::Heap(items) => items.dedup(),
+        }
+    }
+
+    #[inline]
+    pub fn into_vec(mut self) -> Vec<T>
+        ensures { result ≡ self }
+    {
+        self.take_to_heap(0)
+    }
+
+    /// The array, if all `N` elements are there and in place.
+    pub fn into_inner(self) -> Result<[T; N], SmallVec<T, N>>
+        ensures {
+            elim result [
+                | Ok items ↦ items ≡ self
+                | Err same ↦ same ≡ self
+            ]
+        }
+    {
+        match self.place {
+            Place::Inline(mut items) => {
+                if items.is_full() {
+                    Ok(items.take_array())
+                } else {
+                    Err(SmallVec { place: Place::Inline(items) })
+                }
+            }
+            Place::Heap(items) => Err(SmallVec { place: Place::Heap(items) }),
+        }
+    }
+}
+
+impl<T: Clone + Drop, const N: usize> SmallVec<T, N> {
+    pub fn from_slice(items: &[T]) -> SmallVec<T, N>
+        ensures { specs.clone.AreClones T-Clone.is_clone items.now result }
+    {
+        let mut made = SmallVec::new();
+        made.extend_from_slice(items);
+        made
+    }
+
+    /// `len` clones of one value.
+    pub fn from_elem(value: T, len: usize) -> SmallVec<T, N>
+        ensures { specs.clone.AreClones (specs.clone.or_itself T-Clone.is_clone) (specs.replicate len value) result }
+    {
+        let mut made = SmallVec::new();
+        made.resize(len, value);
+        made
+    }
+
+    pub fn extend_from_slice(&mut self, items: &[T])
+        ensures { specs.clone.Appends T-Clone.is_clone self.old items.now self.new }
+        panics_only_if { (item : T) × T-Clone.clone-allows this-call (record { now = item }) panic }
+    {
+        match &mut self.place {
+            Place::Inline(own) => {
+                if items.len() <= own.capacity() - own.len() {
+                    own.extend_from_slice(items);
+                    return;
+                }
+            }
+            Place::Heap(own) => {
+                own.extend_from_slice(items);
+                return;
+            }
+        }
+        let mut own = self.take_to_heap(items.len());
+        own.extend_from_slice(items);
+        self.put_on_heap(own);
+    }
+
+    /// Puts clones of `items` before the element at `index`.
+    ///
+    /// It panics if `index` is past the end, or if a `clone` does.
+    pub fn insert_from_slice(&mut self, index: usize, items: &[T])
+        ensures puts {
+            (clones : List T) × specs.clone.AreClones T-Clone.is_clone items.now clones
+            × (self.new ≡ take index self.old ++ clones ++ drop index self.old)
+        }
+        ensures inside { index ≤ length self.old }
+        panics_only_if {
+            length self.old < index
+            ⊎ ((item : T) × T-Clone.clone-allows this-call (record { now = item }) panic)
+        }
+    {
+        if index > self.len() {
+            panic!("index exceeds length");
+        }
+        self.extend_from_slice(items);
+        self.as_mut_slice().split_at_mut(index).1.rotate_right(items.len());
+    }
+
+    /// Cuts it to `len` elements, or adds clones of `value` until it has that many.
+    pub fn resize(&mut self, len: usize, value: T)
+        ensures {
+            specs.clone.Appends (specs.clone.or_itself T-Clone.is_clone) (take len self.old)
+              (specs.replicate (len - length self.old) value) self.new
+        }
+    {
+        let old_len = self.len();
+        if len <= old_len {
+            self.truncate(len);
+            return;
+        }
+        let mut missing = len - old_len;
+        self.reserve(missing);
+        while missing > 1 {
+            self.push(value.clone());
+            missing -= 1;
+        }
+        self.push(value);
+    }
+}
+
+/// `smallvec![a, b, c]` or `smallvec![value; len]`. The type that it is used as says how many fit in place.
+#[macro_export]
+macro_rules! smallvec {
+    () => { $crate::SmallVec::new() };
+    ($value:expr; $len:expr) => { $crate::SmallVec::from_elem($value, $len) };
+    ($($element:expr),+ $(,)?) => { $crate::from_array([$($element),+]) };
+}
+
+/// The elements of an array of any length. They stay in place if they fit.
+pub fn from_array<T: Drop, const N: usize, const M: usize>(items: [T; M]) -> SmallVec<T, N>
+    ensures { result ≡ items }
+{
+    let mut made = SmallVec::with_capacity(M);
+    for item in items {
+        made.push(item);
+    }
+    made
+}

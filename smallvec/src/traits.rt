@@ -1,0 +1,202 @@
+//! The traits that a `Vec` has too.
+
+use crate::SmallVec;
+use std::cmp::Ordering;
+use std::fmt::{self, Debug, Formatter};
+use std::hash::{Hash, Hasher};
+use std::ops::{DerefSlice, DerefSliceMut};
+use std::slice;
+
+impl<T, const N: usize> DerefSlice for SmallVec<T, N> {
+    type Elem = T;
+
+    ghost has_elements = { λ own elements. elements ≡ own };
+
+    #[inline]
+    fn deref(&self) -> &[T] {
+        self.as_slice()
+    }
+}
+
+impl<T, const N: usize> DerefSliceMut for SmallVec<T, N> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut [T] {
+        self.as_mut_slice()
+    }
+}
+
+impl<T, const N: usize> Default for SmallVec<T, N> {
+    ghost is_default = { λ it. it ≡ [] };
+
+    #[inline]
+    fn default() -> SmallVec<T, N> {
+        SmallVec::new()
+    }
+}
+
+impl<T: Clone + Drop, const N: usize> Clone for SmallVec<T, N> {
+    ghost is_clone = { specs.clone.AreClones T-Clone.is_clone };
+    ghost exact = { specs.clone.if_each T-Clone.is_clone T-Clone.exact };
+
+    fn clone(&self) -> SmallVec<T, N> {
+        SmallVec::from_slice(self.as_slice())
+    }
+}
+
+impl<'a, T: Clone + Drop, const N: usize> From<&'a [T]> for SmallVec<T, N> {
+    ghost from_gives = { λ items made. specs.clone.AreClones T-Clone.is_clone items.now made };
+
+    fn from(items: &'a [T]) -> SmallVec<T, N> {
+        SmallVec::from_slice(items)
+    }
+}
+
+impl<T: Drop, const N: usize> From<Vec<T>> for SmallVec<T, N> {
+    ghost from_gives = { λ items made. made ≡ items };
+
+    fn from(items: Vec<T>) -> SmallVec<T, N> {
+        SmallVec::from_vec(items)
+    }
+}
+
+impl<T, const N: usize> From<[T; N]> for SmallVec<T, N> {
+    ghost from_gives = { λ items made. made ≡ items };
+
+    #[inline]
+    fn from(items: [T; N]) -> SmallVec<T, N> {
+        SmallVec::from_buf(items)
+    }
+}
+
+impl<T: PartialEq, const N: usize> PartialEq for SmallVec<T, N> {
+    ghost eq = { λ x y. specs.cmp.list_eq T-PartialEq.eq x y };
+
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl<T: Eq, const N: usize> Eq for SmallVec<T, N> {}
+
+impl<T: PartialOrd, const N: usize> PartialOrd for SmallVec<T, N> {
+    ghost partial_cmp = { λ x y. specs.cmp.list_partial_cmp T-PartialOrd.partial_cmp x y };
+
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        self.as_slice().partial_cmp(&other.as_slice())
+    }
+}
+
+impl<T: Ord, const N: usize> Ord for SmallVec<T, N> {
+    ghost cmp = { λ x y. specs.cmp.list_cmp T-Ord.cmp x y };
+
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.as_slice().cmp(&other.as_slice())
+    }
+}
+
+impl<T: Hash, const N: usize> Hash for SmallVec<T, N> {
+    ghost hash = { specs.hash.slice T-Hash.is_byte T-Hash.hash };
+
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.as_slice().hash(state);
+    }
+}
+
+impl<T: Debug, const N: usize> Debug for SmallVec<T, N> {
+    #[partial]
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        self.as_slice().fmt(f)
+    }
+}
+
+impl<'a, T, const N: usize> IntoIterator for &'a SmallVec<T, N> {
+    type Item = &'a T;
+    type IntoIter = slice::Iter<'a, T>;
+
+    ghost into_iter_gives = { λ it made. made ≡ it.now };
+    ghost sized = { specs.remaining.as_shared };
+
+    #[inline]
+    fn into_iter(self) -> slice::Iter<'a, T> {
+        self.as_slice().iter()
+    }
+}
+
+impl<'a, T, const N: usize> IntoIterator for &'a mut SmallVec<T, N> {
+    type Item = &'a mut T;
+    type IntoIter = slice::IterMut<'a, T>;
+
+    ghost into_iter_gives = { specs.iter.LendsAll };
+
+    #[inline]
+    fn into_iter(self) -> slice::IterMut<'a, T> {
+        self.as_mut_slice().iter_mut()
+    }
+}
+
+impl<T: Drop, const N: usize> Extend<T> for SmallVec<T, N> {
+    ghost extend_one_gives = { λ before item after. after ≡ before ++ [ item ] };
+
+    #[inline]
+    #[partial]
+    #[never_panics]
+    fn extend<I>(&mut self, items: I)
+    where
+        I: IntoIterator<Item = T> + Drop,
+        I::IntoIter: Drop,
+    {
+        self.push_all(items.into_iter());
+    }
+
+    #[inline]
+    fn extend_one(collection: &mut SmallVec<T, N>, item: T) {
+        collection.push(item);
+    }
+}
+
+impl<T: Drop, const N: usize> FromIterator<T> for SmallVec<T, N> {
+    ghost start_gives = { λ it. it ≡ Some [] };
+    ghost collect_one_gives = { specs.iter.Pushes };
+
+    #[inline]
+    #[partial]
+    #[never_panics]
+    fn from_iter<I>(items: I) -> SmallVec<T, N>
+    where
+        I: IntoIterator<Item = T> + Drop,
+        I::IntoIter: Drop,
+    {
+        let mut made = SmallVec::new();
+        made.push_all(items.into_iter());
+        made
+    }
+
+    fn start_collecting() -> Option<SmallVec<T, N>> {
+        Some(SmallVec::new())
+    }
+
+    #[inline]
+    fn collect_one(collected: &mut SmallVec<T, N>, item: T, more: usize) -> bool {
+        if more != 0 {
+            collected.reserve(more.saturating_add(1));
+        }
+        collected.push(item);
+        true
+    }
+}
+
+impl<T: Drop, const N: usize> SmallVec<T, N> {
+    #[inline]
+    #[partial]
+    #[never_panics]
+    fn push_all<I: Iterator<Item = T> + Drop>(&mut self, mut items: I)
+        ensures {
+            (added : List T) × specs.iter.Drains I-Iterator.next_gives items added × (self.new ≡ self.old ++ added)
+        }
+    {
+        self.reserve(items.size_hint().0);
+        while let Some(item) = items.next() {
+            self.push(item);
+        }
+    }
+}

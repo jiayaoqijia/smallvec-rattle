@@ -1,0 +1,589 @@
+-- The goals of the elements in place: each method leaves just the slots full that its contract names.
+from RattleGenerated.Prelude use ThisTarget
+mod Buffer {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_front, at_set_other, at_set_same, at_take, same_or_not
+from Rattle.core.specs.Unsafe.Slot use AreFullIn, contents, filled
+use Rattle.smallvec.crate.needs {𝓁} as needs
+from Rattle.smallvec.crate.proofs.Runs use
+    Keeps, at_dropped, back_run, front_run, full_by, full_of, inserted, inside_or_not, is_of,
+    item_at, joined, keeps_of, kept_run, moved_run, placed, pushed, removed, run_of, same_front,
+    slot_at, swapped, unfilled
+from native.List use drop, get_elem?, length, length-map, lengths, set, take, take_of_length-le
+from std.List use List, [], append-nil, ◌++◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  -- The invariant and the model, as one fact.
+  pub holds : {slots : List (Option A)} {len : ℕ} {items : List A}
+      → len ≤ length slots × AreFullIn slots 0 len
+      → items ≡ contents (take len slots)
+      → Keeps slots 0 len items
+  holds packed is = keeps_of (omega, packed.0) packed.1 is
+
+  packed_of : {slots : List (Option A)} {len : ℕ} {items : List A}
+      → Keeps slots 0 len items → len ≤ length slots × AreFullIn slots 0 len
+  packed_of keeps = (keeps.1, full_of keeps)
+
+  written : (items : List A) (rest : List (Option A)) {slots : List (Option A)} {len : ℕ}
+      → slots ≡ filled items ++ rest → length items ≡ len → Keeps slots 0 len items
+  written items rest is count = placed [] rest items is 0 _ (refl, omega only count)
+
+  whole_array : (items : List A) {slots : List (Option A)} {len : ℕ}
+      → slots ≡ filled items → length items ≡ len → Keeps slots 0 len items
+  whole_array items is count = written items [] (is ∙ sym (append-nil (filled items))) count
+
+  shorter : {slots new : List (Option A)} {end : ℕ} {items : List A}
+      → Keeps slots 0 end items
+      → (len : ℕ) → len ≤ end → len ≤ length new
+      → ((i : ℕ) → i < len → get_elem? new i ≡ get_elem? slots i)
+      → Keeps new 0 len (take len items)
+  shorter keeps len fits room same =
+      kept_run (front_run keeps len len (omega, fits)) room λ i inside. same i inside.1
+
+  more_run : {slots new : List (Option A)} {end : ℕ} {items : List A}
+      → Keeps slots 0 end items
+      → (more : List A) (rest : List (Option A)) {until : ℕ}
+      → (new ≡ take end slots ++ (filled more ++ rest)) × (until ≡ end + length more)
+      → Keeps new 0 until (items ++ more)
+  more_run {slots = slots} {end = end} keeps more rest (is, count) =
+      let size : length (take end slots) ≡ end = grind only (lengths, keeps.1) in
+      let second = placed (take end slots) rest more is end _ (sym size, count) in
+      joined
+        (kept_run keeps (omega only (second.0, second.1)) λ i inside.
+          ap (λ it. get_elem? it i) is
+          ∙ at_front (take end slots) (filled more ++ rest) i (omega only (size, inside))
+          ∙ at_take slots end i inside.1)
+        second
+
+  front_left : {slots new : List (Option A)} {end : ℕ} {items : List A}
+      → Keeps slots 0 end items
+      → (len : ℕ) (rest : List (Option A)) → len ≤ end
+      → new ≡ take len slots ++ rest
+      → Keeps new 0 len (take len items)
+  front_left {slots = slots} keeps len rest fits is =
+      let size : length (take len slots) ≡ len = grind only (lengths, keeps.1, fits) in
+      shorter keeps len fits (grind only (lengths, size, ap length is)) λ i inside.
+        ap (λ it. get_elem? it i) is
+        ∙ at_front (take len slots) rest i (omega only (size, inside))
+        ∙ at_take slots len i inside
+
+  tail_run : {slots new : List (Option A)} {end : ℕ} {items : List A}
+      → Keeps slots 0 end items
+      → (start count : ℕ) (rest : List (Option A)) → start ≤ end × (count ≡ end - start)
+      → new ≡ take count (drop start slots) ++ rest
+      → Keeps new 0 count (drop start items)
+  tail_run {slots = slots} {new = new} keeps start count rest (fits, is_count) is =
+      let part = take count (drop start slots) in
+      let size : length part ≡ count = grind only (lengths, keeps.1, fits, is_count) in
+      moved_run (back_run keeps start start (omega, fits)) 0 count
+        (omega only is_count, grind only (lengths, size, ap length is)) λ i inside.
+          let small : i < count = omega only (inside, is_count) in
+          let here : 0 + i ≡ i = omega in
+          ap (get_elem? new) here
+          ∙ ap (λ it. get_elem? it i) is
+          ∙ at_front part rest i (omega only (small, size))
+          ∙ at_take (drop start slots) count i small
+          ∙ at_dropped slots start i
+
+pub inline-impl-Inline-T-N-from_array-invariant_of-result : needs.inline-impl-Inline-T-N-from_array-invariant_of-result-goal
+inline-impl-Inline-T-N-from_array-invariant_of-result _ known =
+    record { packed = packed_of (whole_array known.args.items known.from_array.ensures.value known.ranges.items-length); }
+
+pub inline-impl-Inline-T-N-from_array-returns : needs.inline-impl-Inline-T-N-from_array-returns-goal
+inline-impl-Inline-T-N-from_array-returns _ known =
+    sym (is_of (whole_array known.args.items known.from_array.ensures.value known.ranges.items-length))
+
+pub inline-impl-Inline-T-N-len-returns-clause-is : needs.inline-impl-Inline-T-N-len-returns-clause-is-goal
+inline-impl-Inline-T-N-len-returns-clause-is _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    omega only keeps.2
+
+pub inline-impl-Inline-T-N-capacity-returns : needs.inline-impl-Inline-T-N-capacity-returns-goal
+inline-impl-Inline-T-N-capacity-returns _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    grind (keeps.1, keeps.2)
+
+pub inline-impl-Inline-T-N-is_full-returns : needs.inline-impl-Inline-T-N-is_full-returns-goal
+inline-impl-Inline-T-N-is_full-returns _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    grind only keeps.2
+
+pub inline-impl-Inline-T-N-as_slice-values-requires : needs.inline-impl-Inline-T-N-as_slice-values-requires-goal
+inline-impl-Inline-T-N-as_slice-values-requires _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    full_by keeps known.split_at.ensures.front
+
+pub inline-impl-Inline-T-N-as_slice-returns : needs.inline-impl-Inline-T-N-as_slice-returns-goal
+inline-impl-Inline-T-N-as_slice-returns _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    unfilled (sym known.values.ensures.value ∙ known.split_at.ensures.front ∙ run_of keeps)
+
+pub inline-impl-Inline-T-N-as_mut_slice-values_mut-requires : needs.inline-impl-Inline-T-N-as_mut_slice-values_mut-requires-goal
+inline-impl-Inline-T-N-as_mut_slice-values_mut-requires _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    full_by keeps known.split_at_mut.ensures.front
+
+pub inline-impl-Inline-T-N-as_mut_slice-returns-clause-before : needs.inline-impl-Inline-T-N-as_mut_slice-returns-clause-before-goal
+inline-impl-Inline-T-N-as_mut_slice-returns-clause-before _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    unfilled (sym known.values_mut.ensures.before ∙ known.split_at_mut.ensures.front ∙ run_of keeps)
+
+pub inline-impl-Inline-T-N-as_mut_slice-invariant_of-self : needs.inline-impl-Inline-T-N-as_mut_slice-invariant_of-self-goal
+inline-impl-Inline-T-N-as_mut_slice-invariant_of-self _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    record { packed = packed_of (written known.borrow-2.new known.split_at_mut.result.1.new
+      (known.end-slots ∙ known.split_at_mut.ensures.writes_back
+        ∙ ap (λ it. it ++ known.split_at_mut.result.1.new)
+            (known.end-value-field-0 ∙ known.values_mut.ensures.after ∙ ap filled (known.end-value ∙ known.end-value-2)))
+      (known.borrow-2.length ∙ ap length (unfilled (sym known.values_mut.ensures.before ∙ known.split_at_mut.ensures.front ∙ run_of keeps))
+        ∙ (let count : length known.args.self.old ≡ old.len = omega only keeps.2 in count))); }
+
+pub inline-impl-Inline-T-N-as_mut_slice-returns-clause-after : needs.inline-impl-Inline-T-N-as_mut_slice-returns-clause-after-goal
+inline-impl-Inline-T-N-as_mut_slice-returns-clause-after _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    known.end-self ∙ sym (is_of (written known.borrow-2.new known.split_at_mut.result.1.new
+      (known.end-slots ∙ known.split_at_mut.ensures.writes_back
+        ∙ ap (λ it. it ++ known.split_at_mut.result.1.new)
+            (known.end-value-field-0 ∙ known.values_mut.ensures.after ∙ ap filled (known.end-value ∙ known.end-value-2)))
+      (known.borrow-2.length ∙ ap length (unfilled (sym known.values_mut.ensures.before ∙ known.split_at_mut.ensures.front ∙ run_of keeps))
+        ∙ (let count : length known.args.self.old ≡ old.len = omega only keeps.2 in count))))
+
+pub inline-impl-Inline-T-N-push-in_bounds-self-slots : needs.inline-impl-Inline-T-N-push-in_bounds-self-slots-goal
+inline-impl-Inline-T-N-push-in_bounds-self-slots generics known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let room : old.len < generics.N = grind (known.requires, keeps.1, keeps.2, known.ranges-fields_of-self.self-slots-length) in
+    room
+
+pub inline-impl-Inline-T-N-push-overflow_add-len : needs.inline-impl-Inline-T-N-push-overflow_add-len-goal
+inline-impl-Inline-T-N-push-overflow_add-len _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    omega (at_bound old.slots old.len known.element-self-slots.is, known.ranges-fields_of-self.self-slots-length, known.ranges.generics-N)
+
+pub inline-impl-Inline-T-N-push-invariant_of-self : needs.inline-impl-Inline-T-N-push-invariant_of-self-goal
+inline-impl-Inline-T-N-push-invariant_of-self _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    record { packed = packed_of (pushed keeps known.args.value known.put.ensures.value (at_bound old.slots old.len known.element-self-slots.is)); }
+
+pub inline-impl-Inline-T-N-push-returns : needs.inline-impl-Inline-T-N-push-returns-goal
+inline-impl-Inline-T-N-push-returns _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    known.end-self ∙ sym (is_of (pushed keeps known.args.value known.put.ensures.value (at_bound old.slots old.len known.element-self-slots.is)))
+
+pub inline-impl-Inline-T-N-pop-invariant_of-self : needs.inline-impl-Inline-T-N-pop-invariant_of-self-goal
+inline-impl-Inline-T-N-pop-invariant_of-self _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    record { packed = packed_of (shorter keeps (old.len - 1) omega
+      (grind (lengths, keeps.1)) λ i inside. at_set_other old.slots (old.len - 1) i known.borrow-take.new (omega only inside)); }
+
+pub inline-impl-Inline-T-N-pop-returns-clause-rest : needs.inline-impl-Inline-T-N-pop-returns-clause-rest-goal
+inline-impl-Inline-T-N-pop-returns-clause-rest _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    known.end-self ∙ sym (is_of (shorter keeps (old.len - 1) omega
+      (grind (lengths, keeps.1)) λ i inside. at_set_other old.slots (old.len - 1) i known.borrow-take.new (omega only inside)))
+    ∙ ap (λ n. take n known.args.self.old) (let count : old.len - 1 ≡ length known.args.self.old - 1 = omega only keeps.2 in count)
+
+pub inline-impl-Inline-T-N-pop-returns-clause-last : needs.inline-impl-Inline-T-N-pop-returns-clause-last-goal
+inline-impl-Inline-T-N-pop-returns-clause-last _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let count : old.len - 1 ≡ length known.args.self.old - 1 = omega only keeps.2 in
+    sym (item_at keeps (old.len - 1) (omega known.if-len-eq0.is) (known.element-self-slots.is ∙ ap some known.take.ensures.value))
+    ∙ ap (get_elem? known.args.self.old) count
+
+pub inline-impl-Inline-T-N-insert-panic!abort-allowed : needs.inline-impl-Inline-T-N-insert-panic!abort-allowed-goal
+inline-impl-Inline-T-N-insert-panic!abort-allowed _ known _ =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    omega only (keeps.2, known.if-index-len.is)
+
+pub inline-impl-Inline-T-N-insert-overflow_add-index : needs.inline-impl-Inline-T-N-insert-overflow_add-index-goal
+inline-impl-Inline-T-N-insert-overflow_add-index generics known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let room : old.len < generics.N = grind (known.requires, keeps.1, keeps.2, known.ranges-fields_of-self.self-slots-length) in
+    omega (room, known.if-index-len.is, known.ranges.generics-N)
+
+pub inline-impl-Inline-T-N-insert-move_within-requires-clause-target_fits : needs.inline-impl-Inline-T-N-insert-move_within-requires-clause-target_fits-goal
+inline-impl-Inline-T-N-insert-move_within-requires-clause-target_fits generics known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let room : old.len < generics.N = grind (known.requires, keeps.1, keeps.2, known.ranges-fields_of-self.self-slots-length) in
+    omega (room, known.if-index-len.is, known.ranges-fields_of-self.self-slots-length)
+
+pub inline-impl-Inline-T-N-insert-in_bounds-self-slots : needs.inline-impl-Inline-T-N-insert-in_bounds-self-slots-goal
+inline-impl-Inline-T-N-insert-in_bounds-self-slots generics known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let room : old.len < generics.N = grind (known.requires, keeps.1, keeps.2, known.ranges-fields_of-self.self-slots-length) in
+    omega (room, known.if-index-len.is)
+
+pub inline-impl-Inline-T-N-insert-overflow_add-len : needs.inline-impl-Inline-T-N-insert-overflow_add-len-goal
+inline-impl-Inline-T-N-insert-overflow_add-len generics known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let room : old.len < generics.N = grind (known.requires, keeps.1, keeps.2, known.ranges-fields_of-self.self-slots-length) in
+    omega (room, known.ranges.generics-N)
+
+pub inline-impl-Inline-T-N-insert-invariant_of-self : needs.inline-impl-Inline-T-N-insert-invariant_of-self-goal
+inline-impl-Inline-T-N-insert-invariant_of-self _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    record { packed = packed_of (inserted keeps known.args.index
+      (known.if-index-len.is, (let room : old.len < length old.slots = grind (known.requires, keeps.1, keeps.2, known.ranges-fields_of-self.self-slots-length) in room),
+        known.ranges-returned-self-slots.self-slots-length ∙ sym known.ranges-fields_of-self.self-slots-length)
+      known.move_within.ensures.gains known.move_within.ensures.keeps known.args.value known.put.ensures.value); }
+
+pub inline-impl-Inline-T-N-insert-returns : needs.inline-impl-Inline-T-N-insert-returns-goal
+inline-impl-Inline-T-N-insert-returns _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    known.end-self ∙ sym (is_of (inserted keeps known.args.index
+      (known.if-index-len.is, (let room : old.len < length old.slots = grind (known.requires, keeps.1, keeps.2, known.ranges-fields_of-self.self-slots-length) in room),
+        known.ranges-returned-self-slots.self-slots-length ∙ sym known.ranges-fields_of-self.self-slots-length)
+      known.move_within.ensures.gains known.move_within.ensures.keeps known.args.value known.put.ensures.value))
+
+pub inline-impl-Inline-T-N-remove-panic!abort-allowed : needs.inline-impl-Inline-T-N-remove-panic!abort-allowed-goal
+inline-impl-Inline-T-N-remove-panic!abort-allowed _ known _ =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    omega only (keeps.2, known.if-index-len.is)
+
+pub inline-impl-Inline-T-N-remove-invariant_of-self : needs.inline-impl-Inline-T-N-remove-invariant_of-self-goal
+inline-impl-Inline-T-N-remove-invariant_of-self _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    record { packed = packed_of (removed keeps known.args.index
+      (known.if-index-len.is, known.ranges-returned-self-slots.self-slots-length ∙ sym known.ranges-fields_of-self.self-slots-length)
+      (λ i low high. known.move_within.ensures.gains i low (omega only high)) (λ i. known.move_within.ensures.keeps i)); }
+
+pub inline-impl-Inline-T-N-remove-returns-clause-rest : needs.inline-impl-Inline-T-N-remove-returns-clause-rest-goal
+inline-impl-Inline-T-N-remove-returns-clause-rest _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    known.end-self ∙ sym (is_of (removed keeps known.args.index
+      (known.if-index-len.is, known.ranges-returned-self-slots.self-slots-length ∙ sym known.ranges-fields_of-self.self-slots-length)
+      (λ i low high. known.move_within.ensures.gains i low (omega only high)) (λ i. known.move_within.ensures.keeps i)))
+
+pub inline-impl-Inline-T-N-remove-returns : needs.inline-impl-Inline-T-N-remove-returns-goal
+inline-impl-Inline-T-N-remove-returns _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    item_at keeps known.args.index known.if-index-len.is (known.element-self-slots.is ∙ ap some known.take-value.ensures.value)
+
+pub inline-impl-Inline-T-N-swap_remove-panic!abort-allowed : needs.inline-impl-Inline-T-N-swap_remove-panic!abort-allowed-goal
+inline-impl-Inline-T-N-swap_remove-panic!abort-allowed _ known _ =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    omega only (keeps.2, known.if-index-len.is)
+
+pub inline-impl-Inline-T-N-swap_remove-invariant_of-self : needs.inline-impl-Inline-T-N-swap_remove-invariant_of-self-goal
+inline-impl-Inline-T-N-swap_remove-invariant_of-self _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    record { packed = packed_of (swapped keeps known.args.index (known.if-index-len.is, grind only lengths)
+      (λ i inside _. at_set_other old.slots (old.len - 1) i known.borrow-take.new (omega only inside))
+      (λ inside. absurd (omega only (inside, known.if-index-len-2.is))) known.take-last.result); }
+
+pub inline-impl-Inline-T-N-swap_remove-returns-then-index-len-clause-rest : needs.inline-impl-Inline-T-N-swap_remove-returns-then-index-len-clause-rest-goal
+inline-impl-Inline-T-N-swap_remove-returns-then-index-len-clause-rest _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    known.end-self ∙ sym (is_of (swapped keeps known.args.index (known.if-index-len.is, grind only lengths)
+      (λ i inside _. at_set_other old.slots (old.len - 1) i known.borrow-take.new (omega only inside))
+      (λ inside. absurd (omega only (inside, known.if-index-len-2.is))) known.take-last.result))
+
+pub inline-impl-Inline-T-N-swap_remove-returns-then-index-len : needs.inline-impl-Inline-T-N-swap_remove-returns-then-index-len-goal
+inline-impl-Inline-T-N-swap_remove-returns-then-index-len _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    item_at keeps known.args.index known.if-index-len.is
+      (ap (get_elem? old.slots) known.if-index-len-2.is ∙ known.element-self-slots.is ∙ ap some known.take-last.ensures.value)
+
+pub inline-impl-Inline-T-N-swap_remove-get_mut-requires : needs.inline-impl-Inline-T-N-swap_remove-get_mut-requires-goal
+inline-impl-Inline-T-N-swap_remove-get_mut-requires _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    λ empty. full_of keeps known.args.index omega known.if-index-len.is
+      (sym (at_set_other old.slots (old.len - 1) known.args.index known.borrow-take.new known.if-index-len-2.is)
+        ∙ known.element-self-slots-2.is ∙ ap some empty)
+
+pub inline-impl-Inline-T-N-swap_remove-invariant_of-self-2 : needs.inline-impl-Inline-T-N-swap_remove-invariant_of-self-2-goal
+inline-impl-Inline-T-N-swap_remove-invariant_of-self-2 _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    record { packed = packed_of (swapped keeps known.args.index (known.if-index-len.is, grind only lengths)
+      (λ i inside other.
+        at_set_other (set old.slots (old.len - 1) known.borrow-take.new) known.args.index i known.borrow-get_mut.new other
+        ∙ at_set_other old.slots (old.len - 1) i known.borrow-take.new (omega only inside))
+      (λ inside.
+        at_set_same (set old.slots (old.len - 1) known.borrow-take.new) known.args.index known.borrow-get_mut.new
+          (at_bound _ known.args.index known.element-self-slots-2.is)
+        ∙ ap some (known.get_mut.ensures.writes_back ∙ ap some known.replace.ensures.unnamed-2 ∙ sym known.take-last.ensures.value)
+        ∙ sym known.element-self-slots.is) known.replace.result); }
+
+pub inline-impl-Inline-T-N-swap_remove-returns-clause-rest : needs.inline-impl-Inline-T-N-swap_remove-returns-clause-rest-goal
+inline-impl-Inline-T-N-swap_remove-returns-clause-rest _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    known.end-self ∙ sym (is_of (swapped keeps known.args.index (known.if-index-len.is, grind only lengths)
+      (λ i inside other.
+        at_set_other (set old.slots (old.len - 1) known.borrow-take.new) known.args.index i known.borrow-get_mut.new other
+        ∙ at_set_other old.slots (old.len - 1) i known.borrow-take.new (omega only inside))
+      (λ inside.
+        at_set_same (set old.slots (old.len - 1) known.borrow-take.new) known.args.index known.borrow-get_mut.new
+          (at_bound _ known.args.index known.element-self-slots-2.is)
+        ∙ ap some (known.get_mut.ensures.writes_back ∙ ap some known.replace.ensures.unnamed-2 ∙ sym known.take-last.ensures.value)
+        ∙ sym known.element-self-slots.is) known.replace.result))
+
+pub inline-impl-Inline-T-N-swap_remove-returns : needs.inline-impl-Inline-T-N-swap_remove-returns-goal
+inline-impl-Inline-T-N-swap_remove-returns _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    item_at keeps known.args.index known.if-index-len.is
+      (sym (at_set_other old.slots (old.len - 1) known.args.index known.borrow-take.new known.if-index-len-2.is)
+        ∙ known.element-self-slots-2.is
+        ∙ ap some (known.get_mut.ensures.value ∙ ap some (sym known.replace.ensures.value)))
+
+pub inline-impl-Inline-T-N-extend_from_slice-split_at_mut-2-requires : needs.inline-impl-Inline-T-N-extend_from_slice-split_at_mut-2-requires-goal
+inline-impl-Inline-T-N-extend_from_slice-split_at_mut-2-requires _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    grind (lengths, keeps.2, known.requires, known.len-count.ensures.value, known.split_at_mut.ensures.rest, known.ranges-fields_of-self.self-slots-length)
+
+pub inline-impl-Inline-T-N-extend_from_slice-clone_from-requires : needs.inline-impl-Inline-T-N-extend_from_slice-clone_from-requires-goal
+inline-impl-Inline-T-N-extend_from_slice-clone_from-requires _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    grind (lengths, keeps.2, known.requires, known.len-count.ensures.value, known.split_at_mut.ensures.rest, known.split_at_mut-2.ensures.front, known.ranges-fields_of-self.self-slots-length)
+
+pub inline-impl-Inline-T-N-extend_from_slice-invariant_of-self : needs.inline-impl-Inline-T-N-extend_from_slice-invariant_of-self-goal
+inline-impl-Inline-T-N-extend_from_slice-invariant_of-self _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let cloned = known.clone_from.ensures.value in
+    let rest = known.split_at_mut-2.result.1.new in
+    let is : known.borrow-slots.new ≡ take old.len old.slots ++ (filled cloned.0 ++ rest) =
+      known.end-slots
+      ∙ known.split_at_mut.ensures.writes_back
+      ∙ ap (λ it. it ++ known.split_at_mut.result.1.new) (known.end-value-2.0 ∙ known.split_at_mut.ensures.front)
+      ∙ ap (λ it. take old.len old.slots ++ it) (
+        known.end-value-2.1.0
+        ∙ known.split_at_mut-2.ensures.writes_back
+        ∙ ap (λ it. it ++ rest) (known.end-value.0 ∙ cloned.1)) in
+    let size : length cloned.0 ≡ known.len-count.result =
+      grind (lengths, length-map cloned.0 some, ap length cloned.1, known.borrow-clone_from.length, keeps.2,
+        known.split_at_mut-2.ensures.front, known.split_at_mut.ensures.rest) in
+    let after = more_run keeps cloned.0 rest (is, omega only size) in
+    record { packed = packed_of after; }
+
+pub inline-impl-Inline-T-N-extend_from_slice-returns : needs.inline-impl-Inline-T-N-extend_from_slice-returns-goal
+inline-impl-Inline-T-N-extend_from_slice-returns _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let cloned = known.clone_from.ensures.value in
+    let rest = known.split_at_mut-2.result.1.new in
+    let is : known.borrow-slots.new ≡ take old.len old.slots ++ (filled cloned.0 ++ rest) =
+      known.end-slots
+      ∙ known.split_at_mut.ensures.writes_back
+      ∙ ap (λ it. it ++ known.split_at_mut.result.1.new) (known.end-value-2.0 ∙ known.split_at_mut.ensures.front)
+      ∙ ap (λ it. take old.len old.slots ++ it) (
+        known.end-value-2.1.0
+        ∙ known.split_at_mut-2.ensures.writes_back
+        ∙ ap (λ it. it ++ rest) (known.end-value.0 ∙ cloned.1)) in
+    let size : length cloned.0 ≡ known.len-count.result =
+      grind (lengths, length-map cloned.0 some, ap length cloned.1, known.borrow-clone_from.length, keeps.2,
+        known.split_at_mut-2.ensures.front, known.split_at_mut.ensures.rest) in
+    let after = more_run keeps cloned.0 rest (is, omega only size) in
+    (cloned.0, cloned.2, known.end-self ∙ sym (is_of after))
+
+pub inline-impl-Inline-T-N-take_to_heap-into_vec-requires-clause-full : needs.inline-impl-Inline-T-N-take_to_heap-into_vec-requires-clause-full-goal
+inline-impl-Inline-T-N-take_to_heap-into_vec-requires-clause-full _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    full_by (written known.args.self.old known.split_at_mut.result.1.new
+      (known.as_mut_slice.ensures.after ∙ known.end-value-3 ∙ known.split_at_mut.ensures.writes_back
+        ∙ ap (λ it. it ++ known.split_at_mut.result.1.new)
+            (known.end-value-2.0 ∙ known.move_from.ensures.gains ∙ known.split_at_mut-2.ensures.front ∙ run_of keeps))
+      (let count : length known.args.self.old ≡ old.len = omega only keeps.2 in count)) refl
+
+pub inline-impl-Inline-T-N-take_to_heap-returns-clause-takes : needs.inline-impl-Inline-T-N-take_to_heap-returns-clause-takes-goal
+inline-impl-Inline-T-N-take_to_heap-returns-clause-takes _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    unfilled (sym known.into_vec.ensures.value ∙ run_of (written known.args.self.old known.split_at_mut.result.1.new
+      (known.as_mut_slice.ensures.after ∙ known.end-value-3 ∙ known.split_at_mut.ensures.writes_back
+        ∙ ap (λ it. it ++ known.split_at_mut.result.1.new)
+            (known.end-value-2.0 ∙ known.move_from.ensures.gains ∙ known.split_at_mut-2.ensures.front ∙ run_of keeps))
+      (let count : length known.args.self.old ≡ old.len = omega only keeps.2 in count)))
+
+pub inline-impl-Inline-T-N-take_array-take_array-requires : needs.inline-impl-Inline-T-N-take_array-take_array-requires-goal
+inline-impl-Inline-T-N-take_array-take_array-requires _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    full_by keeps (let full : length old.slots ≤ old.len = grind (known.requires, keeps.2, known.ranges-fields_of-self.self-slots-length) in sym (take_of_length-le old.slots full))
+
+pub inline-impl-Inline-T-N-take_array-returns-clause-takes : needs.inline-impl-Inline-T-N-take_array-returns-clause-takes-goal
+inline-impl-Inline-T-N-take_array-returns-clause-takes _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    unfilled (sym known.take_array.ensures.values ∙ (let full : length old.slots ≤ old.len = grind (known.requires, keeps.2, known.ranges-fields_of-self.self-slots-length) in sym (take_of_length-le old.slots full)) ∙ run_of keeps)
+
+pub inline-impl-Inline-T-N-split_off-panic!abort-allowed : needs.inline-impl-Inline-T-N-split_off-panic!abort-allowed-goal
+inline-impl-Inline-T-N-split_off-panic!abort-allowed _ known _ =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    omega only (keeps.2, known.if-start-len.is)
+
+pub inline-impl-Inline-T-N-split_off-invariant_of-result : needs.inline-impl-Inline-T-N-split_off-invariant_of-result-goal
+inline-impl-Inline-T-N-split_off-invariant_of-result _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let after = tail_run keeps known.args.start known.count.result known.split_at_mut.result.1.new
+      (known.if-start-len.is, known.count.is) (
+        known.end-to
+        ∙ known.split_at_mut.ensures.writes_back
+        ∙ ap (λ it. it ++ known.split_at_mut.result.1.new) (
+          known.end-value-3.0
+          ∙ known.move_from.ensures.gains
+          ∙ known.split_at_mut-3.ensures.front
+          ∙ ap (take known.count.result) known.split_at_mut-2.ensures.rest)) in
+    record { packed = packed_of after; }
+
+pub inline-impl-Inline-T-N-split_off-returns-clause-rest : needs.inline-impl-Inline-T-N-split_off-returns-clause-rest-goal
+inline-impl-Inline-T-N-split_off-returns-clause-rest _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let after = tail_run keeps known.args.start known.count.result known.split_at_mut.result.1.new
+      (known.if-start-len.is, known.count.is) (
+        known.end-to
+        ∙ known.split_at_mut.ensures.writes_back
+        ∙ ap (λ it. it ++ known.split_at_mut.result.1.new) (
+          known.end-value-3.0
+          ∙ known.move_from.ensures.gains
+          ∙ known.split_at_mut-3.ensures.front
+          ∙ ap (take known.count.result) known.split_at_mut-2.ensures.rest)) in
+    sym (is_of after)
+
+pub inline-impl-Inline-T-N-split_off-invariant_of-self : needs.inline-impl-Inline-T-N-split_off-invariant_of-self-goal
+inline-impl-Inline-T-N-split_off-invariant_of-self _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let after = front_left keeps known.args.start known.split_at_mut-2.result.1.new known.if-start-len.is (
+      known.end-from
+      ∙ known.split_at_mut-2.ensures.writes_back
+      ∙ ap (λ it. it ++ known.split_at_mut-2.result.1.new)
+          (known.end-value-2.0 ∙ known.split_at_mut-2.ensures.front)) in
+    record { packed = packed_of after; }
+
+pub inline-impl-Inline-T-N-split_off-returns-clause-front : needs.inline-impl-Inline-T-N-split_off-returns-clause-front-goal
+inline-impl-Inline-T-N-split_off-returns-clause-front _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let after = front_left keeps known.args.start known.split_at_mut-2.result.1.new known.if-start-len.is (
+      known.end-from
+      ∙ known.split_at_mut-2.ensures.writes_back
+      ∙ ap (λ it. it ++ known.split_at_mut-2.result.1.new)
+          (known.end-value-2.0 ∙ known.split_at_mut-2.ensures.front)) in
+    known.end-self ∙ sym (is_of after)
+
+pub inline-impl-Inline-T-N-2-truncate-returns-then-len-end-clause-keeps : needs.inline-impl-Inline-T-N-2-truncate-returns-then-len-end-clause-keeps-goal
+inline-impl-Inline-T-N-2-truncate-returns-then-len-end-clause-keeps _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    known.end-self ∙ sym (take_of_length-le known.args.self.old (omega only (keeps.2, known.if-len-end.is)))
+
+pub inline-impl-Inline-T-N-2-truncate-invariant_of-self : needs.inline-impl-Inline-T-N-2-truncate-invariant_of-self-goal
+inline-impl-Inline-T-N-2-truncate-invariant_of-self _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    record { packed = packed_of (shorter keeps known.args.len (omega only known.if-len-end.is)
+      (omega only (known.drop_range.ensures.len, keeps.1, known.if-len-end.is)) λ i inside.
+        sym (at_take known.borrow-drop_range.new known.args.len i inside)
+        ∙ ap (λ it. get_elem? it i) known.drop_range.ensures.keeps
+        ∙ at_take old.slots known.args.len i inside); }
+
+pub inline-impl-Inline-T-N-2-truncate-returns-clause-keeps : needs.inline-impl-Inline-T-N-2-truncate-returns-clause-keeps-goal
+inline-impl-Inline-T-N-2-truncate-returns-clause-keeps _ known =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    known.end-self ∙ sym (is_of (shorter keeps known.args.len (omega only known.if-len-end.is)
+      (omega only (known.drop_range.ensures.len, keeps.1, known.if-len-end.is)) λ i inside.
+        sym (at_take known.borrow-drop_range.new known.args.len i inside)
+        ∙ ap (λ it. get_elem? it i) known.drop_range.ensures.keeps
+        ∙ at_take old.slots known.args.len i inside))
+
+pub inline-impl-Inline-T-N-2-truncate-returns-then-len-end-clause-drops : needs.inline-impl-Inline-T-N-2-truncate-returns-then-len-end-clause-drops-goal
+inline-impl-Inline-T-N-2-truncate-returns-then-len-end-clause-drops _ known i x from found =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    absurd (omega only (at_bound known.args.self.old i found, from, keeps.2, known.if-len-end.is))
+
+pub inline-impl-Inline-T-N-2-truncate-returns-clause-drops : needs.inline-impl-Inline-T-N-2-truncate-returns-clause-drops-goal
+inline-impl-Inline-T-N-2-truncate-returns-clause-drops _ known i x from found =
+    let old = known.fields_of-self in
+    let keeps = holds known.invariant_of-self.packed old.is in
+    let below = at_bound known.args.self.old i found in
+    known.drop_range.ensures.drops i x from (omega only (below, keeps.2)) (slot_at keeps i i found omega)
+
+-- ---- Dropping a range
+
+pub inline-drop_range-loop-index-preserved : needs.inline-drop_range-loop-index-preserved-goal
+inline-drop_range-loop-index-preserved _ known =
+    let now = known.loop-index in
+    let (bounds, same, dropped) = now.invariant in
+    let next = known.index.is in
+    let left = known.borrow-clear.new in
+    (grind only (lengths, bounds, next, known.loop-index-test.is),
+      (λ i outside.
+        let other : i ≢ now.index = λ is. elim outside [
+          | inl early ↦ absurd (omega only (early, is, bounds.0))
+          | inr late ↦ absurd (omega only (late, is, next))
+        ] in
+        let before : (i < known.args.start) ⊎ (now.index ≤ i) = elim outside [
+          | inl early ↦ inl early
+          | inr late ↦ inr (omega only (late, next))
+        ] in
+        at_set_other now.slots now.index i left other ∙ same i before),
+      λ i value from below found. elim (same_or_not i now.index) [
+        | inl is ↦
+            let held : some known.element-slots.value ≡ some (some value) =
+              sym known.element-slots.is
+              ∙ ap (get_elem? now.slots) (sym is)
+              ∙ same i (inr (omega only is))
+              ∙ found in
+            known.clear.ensures.drops value (some-injective _ _ held)
+        | inr other ↦ dropped i value from (less below next other) found
+      ])
+  where
+    less : {i index next : ℕ} → i < next → next ≡ index + 1 → i ≢ index → i < index
+    less {i} {index} below is other = elim (inside_or_not i index) [
+      | inl early ↦ early
+      | inr late ↦ absurd (other (omega only (below, is, late)))
+    ]
+
+pub inline-drop_range-returns-clause-keeps : needs.inline-drop_range-returns-clause-keeps-goal
+inline-drop_range-returns-clause-keeps _ known =
+    let now = known.loop-index in
+    let (bounds, same, _) = now.invariant in
+    ap (take known.args.start) known.end-slots
+    ∙ same_front known.args.start now.slots known.args.slots.old bounds.2 λ i early. same i (inl early)

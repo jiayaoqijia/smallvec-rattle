@@ -1,0 +1,267 @@
+//! Up to `N` elements in place.
+
+use std::marker::Model;
+use std::mem;
+use std::slot::{self, Slot, Slots};
+
+/// The first `len` slots are full.
+pub(crate) struct Inline<T, const N: usize> {
+    slots: [Slot<T>; N],
+    len: usize,
+
+    ghost packed: { len ≤ length slots × specs.slot.AreFullIn slots 0 len },
+}
+
+impl<T, const N: usize> Model for Inline<T, N> {
+    ghost Value = { List T };
+    ghost Inline = { λ slots len. specs.slot.contents (take len slots) };
+}
+
+impl<T, const N: usize> Inline<T, N> {
+    #[inline]
+    pub(crate) fn new() -> Inline<T, N>
+        ensures { result ≡ [] }
+    {
+        Inline { slots: slot::empty_array(), len: 0 }
+    }
+
+    #[inline]
+    pub(crate) fn from_array(items: [T; N]) -> Inline<T, N>
+        ensures { result ≡ items }
+    {
+        Inline { slots: slot::from_array(items), len: N }
+    }
+
+    #[inline]
+    pub(crate) fn len(&self) -> usize
+        ensures is { result ≡ length self.now }
+        ensures fits { result ≤ N }
+    {
+        self.len
+    }
+
+    #[inline]
+    pub(crate) fn capacity(&self) -> usize
+        ensures { (result ≡ N) × length self.now ≤ result }
+    {
+        self.slots.len()
+    }
+
+    #[inline]
+    pub(crate) fn is_full(&self) -> bool
+        ensures { result ≡ eqb (length self.now) N }
+    {
+        self.len == N
+    }
+
+    #[inline]
+    pub(crate) fn as_slice(&self) -> &[T]
+        ensures { result.now ≡ self.now }
+    {
+        let slots: &[Slot<T>] = &self.slots;
+        slot::values(slots.split_at(self.len).0)
+    }
+
+    #[inline]
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [T]
+        ensures before { result.old ≡ self.old }
+        ensures after { self.new ≡ result.new }
+    {
+        let slots: &mut [Slot<T>] = &mut self.slots;
+        slot::values_mut(slots.split_at_mut(self.len).0)
+    }
+
+    #[inline]
+    pub(crate) fn push(&mut self, value: T)
+        requires { eqb (length self.old) N ≡ false }
+        ensures { self.new ≡ self.old ++ [ value ] }
+    {
+        self.slots[self.len].put(value);
+        self.len += 1;
+    }
+
+    #[inline]
+    pub(crate) fn pop(&mut self) -> Option<T>
+        ensures last { result ≡ specs.get_elem? self.old (length self.old - 1) }
+        ensures rest { self.new ≡ take (length self.old - 1) self.old }
+        ensures some { result ≡ None → length self.old ≡ 0 }
+    {
+        if self.len == 0 {
+            return None;
+        }
+        self.len -= 1;
+        Some(self.slots[self.len].take())
+    }
+
+    #[inline]
+    pub(crate) fn insert(&mut self, index: usize, value: T)
+        requires { eqb (length self.old) N ≡ false }
+        ensures { self.new ≡ take index self.old ++ (value ∷ drop index self.old) }
+        panics_only_if { length self.old < index }
+    {
+        let len = self.len;
+        if index > len {
+            panic!("index exceeds length");
+        }
+        slot::move_within(&mut self.slots, index, index + 1, len - index);
+        self.slots[index].put(value);
+        self.len = len + 1;
+    }
+
+    #[inline]
+    pub(crate) fn remove(&mut self, index: usize) -> T
+        ensures value { specs.slice.HasAt self.old index result }
+        ensures rest { self.new ≡ take index self.old ++ drop (index + 1) self.old }
+        panics_only_if { length self.old ≤ index }
+    {
+        let len = self.len;
+        if index >= len {
+            panic!("index out of bounds");
+        }
+        let value = self.slots[index].take();
+        slot::move_within(&mut self.slots, index + 1, index, len - index - 1);
+        self.len = len - 1;
+        value
+    }
+
+    #[inline]
+    pub(crate) fn swap_remove(&mut self, index: usize) -> T
+        ensures value { specs.slice.HasAt self.old index result }
+        ensures rest { self.new ≡ specs.vec.swap_remove self.old index result }
+        panics_only_if { length self.old ≤ index }
+    {
+        let len = self.len;
+        if index >= len {
+            panic!("index out of bounds");
+        }
+        let last = self.slots[len - 1].take();
+        self.len = len - 1;
+        if index == len - 1 {
+            return last;
+        }
+        mem::replace(self.slots[index].get_mut(), last)
+    }
+
+    pub(crate) fn extend_from_slice(&mut self, items: &[T])
+    where
+        T: Clone,
+        requires { length self.old + length items.now ≤ N }
+        ensures { specs.clone.Appends T-Clone.is_clone self.old items.now self.new }
+    {
+        let count = items.len();
+        let slots: &mut [Slot<T>] = &mut self.slots;
+        core::slot::clone_from(slots.split_at_mut(self.len).1.split_at_mut(count).0, items);
+        self.len += count;
+    }
+
+    /// Its elements in a vector, with room for at least `additional` more. It is left with none.
+    pub(crate) fn take_to_heap(&mut self, additional: usize) -> Vec<T>
+        ensures takes { result ≡ self.old }
+        ensures empties { self.new ≡ [] }
+    {
+        let len = self.len;
+        let least = if additional == 0 { len } else { N.saturating_add(N) };
+        let mut room = Slots::with_capacity(len.saturating_add(additional).max(least));
+        self.len = 0;
+        let slots: &mut [Slot<T>] = &mut self.slots;
+        slot::move_from(room.as_mut_slice().split_at_mut(len).0, slots.split_at_mut(len).0);
+        room.into_vec(len)
+    }
+
+    pub(crate) fn take_array(&mut self) -> [T; N]
+        requires { eqb (length self.old) N ≡ true }
+        ensures takes { result ≡ self.old }
+        ensures empties { self.new ≡ [] }
+    {
+        self.len = 0;
+        core::slot::take_array(&mut self.slots)
+    }
+
+    /// Its slots, of which the first `result.1` are full. It is left with no elements.
+    #[inline]
+    pub(crate) fn take_slots(&mut self) -> ([Slot<T>; N], usize)
+        ensures fits { result.1 ≤ length result.0 }
+        ensures full { specs.slot.AreFullIn result.0 0 result.1 }
+        ensures takes { specs.slot.contents (take result.1 result.0) ≡ self.old }
+        ensures empties { self.new ≡ [] }
+    {
+        let len = self.len;
+        self.len = 0;
+        (mem::replace(&mut self.slots, slot::empty_array()), len)
+    }
+
+    pub(crate) fn split_off(&mut self, start: usize) -> Inline<T, N>
+        ensures front { self.new ≡ take start self.old }
+        ensures rest { result ≡ drop start self.old }
+        panics_only_if { length self.old < start }
+    {
+        let len = self.len;
+        if start > len {
+            panic!("index exceeds length");
+        }
+        let count = len - start;
+        self.len = start;
+        let mut rest = slot::empty_array::<T, N>();
+        let (from, to): (&mut [Slot<T>], &mut [Slot<T>]) = (&mut self.slots, &mut rest);
+        slot::move_from(to.split_at_mut(count).0, from.split_at_mut(start).1.split_at_mut(count).0);
+        Inline { slots: rest, len: count }
+    }
+}
+
+impl<T: Drop, const N: usize> Inline<T, N> {
+    pub(crate) fn from_vec(items: Vec<T>) -> Inline<T, N>
+        requires { length items ≤ N }
+        ensures { result ≡ items }
+    {
+        let mut made = Inline::new();
+        for item in items {
+            made.push(item);
+        }
+        made
+    }
+
+    #[inline]
+    pub(crate) fn truncate(&mut self, len: usize)
+        ensures keeps { self.new ≡ take len self.old }
+        ensures drops { specs.vec.AllFrom len self.old T-Drop.dropped }
+    {
+        let end = self.len;
+        if len >= end {
+            return;
+        }
+        self.len = len;
+        drop_range(&mut self.slots, len, end);
+    }
+}
+
+impl<T: Drop, const N: usize> Drop for Inline<T, N> {
+    ghost dropped = { λ elements. specs.vec.All elements T-Drop.dropped };
+
+    #[inline]
+    fn drop(&mut self) {
+        self.truncate(0);
+    }
+}
+
+/// Drops the values from the index `start` up to `end`.
+#[inline]
+pub(crate) fn drop_range<T: Drop>(slots: &mut [Slot<T>], start: usize, end: usize)
+    requires { start ≤ end × end ≤ length slots.old }
+    requires full { specs.slot.AreFullIn slots.old start end }
+    ensures len { length slots.new ≡ length slots.old }
+    ensures keeps { take start slots.new ≡ take start slots.old }
+    ensures drops {
+        (index : ℕ) (value : T) → start ≤ index → index < end
+        → specs.get_elem? slots.old index ≡ Some (Some value)
+        → T-Drop.dropped value
+    }
+{
+    if !mem::needs_drop::<T>() {
+        return;
+    }
+    let mut index = start;
+    while index < end {
+        slots[index].clear();
+        index += 1;
+    }
+}
